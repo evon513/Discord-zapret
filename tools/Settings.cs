@@ -286,7 +286,7 @@ sealed partial class DCSettings {
             Get<TextBlock>("State").Text=active ? "Работает" : "Выключен";
             Get<System.Windows.Shapes.Ellipse>("StateDot").Fill=Paint(active?"#55E2BD":"#99A6BA");
             Get<Button>("Run").Content=active ? "Остановить" : "Запустить";
-            Get<Button>("Run").Background=Paint(active?"#FFC0B4":"#6AE7C2");
+            Get<Button>("Run").Background=Paint(active?"#FFC0B4":"#E4CE3B");
             if(!active) pending=false;
             previous=count;
         }
@@ -480,7 +480,7 @@ sealed partial class DCSettings {
         window.SourceInitialized+=delegate{
             try{
                 var handle=new System.Windows.Interop.WindowInteropHelper(window).Handle;
-                int dark=1,color=0x15100D;
+                int dark=1,color=0x13100E;
                 DwmSetWindowAttribute(handle,20,ref dark,4);
                 DwmSetWindowAttribute(handle,35,ref color,4);
             }catch{}
@@ -672,6 +672,14 @@ sealed partial class DCSettings {
         ui.ShowTab(true);
         ui.active=null;ui.lastTunFailure=null;ui.RefreshTunFailureUi();ui.Refresh();
         if(ui.Get<TextBlock>("TunDiagInfo").Visibility!=Visibility.Collapsed)throw new Exception("TunDiagInfo did not clear");
+        if(ui.Get<Canvas>("SnowLayer").Children.Count<20||ui.Get<Canvas>("CardSnow").Children.Count<15)throw new Exception("Snowfall missing");
+        if(FormatUptime(TimeSpan.FromSeconds(20))!="00:20"||FormatUptime(TimeSpan.FromSeconds(3665))!="1:01:05")throw new Exception("Uptime format");
+        ui.ApplySnowState(false);
+        if(ui.Get<Canvas>("SnowLayer").Visibility!=Visibility.Collapsed)throw new Exception("Snow toggle off");
+        ui.ApplySnowState(true);
+        ui.connectedSince=DateTime.UtcNow.AddSeconds(-20);
+        ui.ApplyServerState(true);
+        ui.Notice("Ctrl+N   Добавить подписку       Ctrl+F   Найти сервер");
         ui.Preview(Path.Combine(Root,"work","settings.png"));
         ui.Preview(Path.Combine(Root,"work","small-list.png"),764,538);
         var renewed=Fetch(String.Join("\r\n",Fixtures()));

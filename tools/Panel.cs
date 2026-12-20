@@ -13,11 +13,21 @@ using Forms=System.Windows.Forms;
 
 sealed partial class DCSettings {
     static readonly string NoZap=Path.Combine(StateDir,"no-zap-with-server.flag");
+    static readonly string NoSnow=Path.Combine(StateDir,"no-snow.flag");
+    sealed class SnowFlake {
+        public UIElement Visual;
+        public double X, Y, Speed, Drift, Phase, Step;
+    }
     Vault db;
     Feed feed;
     CancellationTokenSource sweep;
     bool byDelay;
     bool changing,locked,quitting;
+    bool snowEnabled;
+    DateTime? connectedSince;
+    System.Windows.Threading.DispatcherTimer snowTimer;
+    List<SnowFlake> bgFlakes, cardFlakes;
+    int timerTick;
     Forms.NotifyIcon tray;
     Node Selected {get {return Get<ListBox>("NodeList").SelectedItem as Node;}}
     Node Preferred {get {return db.Feeds.SelectMany(f=>f.Nodes).FirstOrDefault(n=>n.Key==db.Last);}}
@@ -31,8 +41,8 @@ sealed partial class DCSettings {
         foreach(var name in new[]{"TabServers","TabSettings","TabTests"}){
             var tab=Get<Button>(name);
             bool selected=name==(servers?"TabServers":tests?"TabTests":"TabSettings");
-            tab.Background=Paint(selected?"#1D302E":"Transparent");
-            tab.Foreground=Paint(selected?"#77E6C6":"#AEBAC9");
+            tab.Background=Paint(selected?"#2C2816":"Transparent");
+            tab.Foreground=Paint(selected?"#F3DF66":"#AEB6C4");
         }
     }
     bool hasConnection;
@@ -96,31 +106,59 @@ sealed partial class DCSettings {
         }
         ApplyServerState(happ);
     }
+    static string FormatUptime(TimeSpan span){
+        if(span.Ticks<0)span=TimeSpan.Zero;
+        int totalHours=(int)span.TotalHours;
+        if(totalHours>0)return totalHours+":"+span.Minutes.ToString("00")+":"+span.Seconds.ToString("00");
+        return span.Minutes.ToString("00")+":"+span.Seconds.ToString("00");
+    }
+    static System.Windows.Media.Brush PowerGoldBrush(){
+        var b=new System.Windows.Media.RadialGradientBrush{
+            GradientOrigin=new Point(0.42,0.36),Center=new Point(0.5,0.5),RadiusX=0.65,RadiusY=0.65
+        };
+        b.GradientStops.Add(new System.Windows.Media.GradientStop((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#F3E166"),0));
+        b.GradientStops.Add(new System.Windows.Media.GradientStop((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#D7BE2A"),0.72));
+        b.GradientStops.Add(new System.Windows.Media.GradientStop((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#BFA61D"),1));
+        b.Freeze();
+        return b;
+    }
+    static readonly System.Windows.Media.Brush PowerGold=PowerGoldBrush();
+    void UpdateUptimeDisplay(){
+        var clock=Get<TextBlock>("ConnectTimer");
+        if(clock==null)return;
+        bool show=hasConnection&&!(active!=null&&tunnel==null)&&connectedSince.HasValue;
+        clock.Visibility=show?Visibility.Visible:Visibility.Collapsed;
+        if(show)clock.Text=FormatUptime(DateTime.UtcNow-connectedSince.Value);
+    }
     void ApplyServerState(bool happ){
         bool proxyOnly=active!=null&&tunnel==null;
         Get<Button>("TelegramProxy").Visibility=proxyOnly?Visibility.Visible:Visibility.Collapsed;
         var hint=Get<TextBlock>("EngineHint");
         hint.Visibility=Visibility.Visible;
         var state=Get<TextBlock>("EngineState");
+        bool wasConnected=hasConnection;
         hasConnection=active!=null||happ||LocalListener();
+        if(hasConnection&&!wasConnected&&!connectedSince.HasValue)connectedSince=DateTime.UtcNow;
+        if(!hasConnection)connectedSince=null;
         state.Text=proxyOnly?"Только прокси":active!=null&&IsUp("dc-tun-v4")?"TUN IPv4":active!=null||happ?"Подключено":hasConnection?"Прокси включён":"Отключено";
         var power=Get<Button>("Disconnect");
-        power.Background=Paint(hasConnection?"#6AE7C2":"#31404B");
-        power.Foreground=Paint(hasConnection?"#0D2A25":"#DCE7F4");
+        power.Background=hasConnection?PowerGold:Paint("#2A2F38");
+        power.Foreground=Paint(hasConnection?"#FFFFFF":"#DCE7F4");
+        UpdateUptimeDisplay();
         if(hasConnection){
             if(proxyOnly){
                 hint.Text=lastTunFailure!=null?(lastTunFailure.CompactLabel()+"  ·  :17808"):"SOCKS5  ·  127.0.0.1:17808";
-                hint.Foreground=Paint(lastTunFailure!=null?"#FFC18E":"#B4C3CF");
+                hint.Foreground=Paint(lastTunFailure!=null?"#FFC18E":"#B4BCC8");
                 hint.ToolTip=lastTunFailure!=null?(lastTunFailure.FullSummary()+"\nНажми, чтобы скопировать код сбоя."):"HTTP 127.0.0.1:17809  ·  SOCKS5 127.0.0.1:17808";
                 hint.Cursor=lastTunFailure!=null?Cursors.Hand:null;
             }else{
                 hint.Text=active!=null?"DC   ·   "+active.Name:"Через Happ";
-                hint.Foreground=Paint("#B4C3CF");
+                hint.Foreground=Paint("#B4BCC8");
                 hint.ToolTip=null;
                 hint.Cursor=null;
             }
         }
-        Get<System.Windows.Controls.Canvas>("Waves").Opacity=hasConnection?1:.32;
+        Get<System.Windows.Controls.Canvas>("Waves").Opacity=hasConnection?1:.35;
         Get<Button>("QuickZap").Content=ProcessCount()>0?"Остановить":"Запустить";
         UpdateButtons();
     }
@@ -524,19 +562,146 @@ sealed partial class DCSettings {
         if(opened)return "Подтверди SOCKS5 127.0.0.1:17808 в Telegram Desktop. После отключения DC выключи прокси в Telegram.";
         return "Ссылку tg:// не удалось открыть. В Telegram вручную выбери SOCKS5, адрес 127.0.0.1, порт 17808, без логина и пароля.";
     }
-    void BindServers(){
-        var canvas=Get<Canvas>("Waves");
-        for(int i=0;i<24;i++){
-            double y=97+i*3.1;
-            var line=new System.Windows.Shapes.Path{Stroke=Paint("#53D8BA"),Opacity=.09+.005*i,StrokeThickness=.8};
-            var curve=new System.Windows.Media.StreamGeometry();
-            using(var g=curve.Open()){
-                g.BeginFigure(new Point(-3,y-30*Math.Cos(i*.11)),false,false);
-                g.BezierTo(new Point(62,y+82),new Point(98,y-12),new Point(152,131),true,true);
-                g.BezierTo(new Point(225,166-4*i),new Point(238,24+5*i),new Point(305,106+2*i),true,true);
+    static System.Windows.Media.Geometry BuildSnowStar(double r){
+        var geo=new System.Windows.Media.StreamGeometry();
+        using(var g=geo.Open()){
+            for(int k=0;k<3;k++){
+                double a=k*Math.PI/3.0;
+                double dx=Math.Cos(a)*r,dy=Math.Sin(a)*r;
+                g.BeginFigure(new Point(r-dx,r-dy),false,false);
+                g.LineTo(new Point(r+dx,r+dy),true,false);
             }
-            curve.Freeze();line.Data=curve;canvas.Children.Add(line);
         }
+        geo.Freeze();
+        return geo;
+    }
+    static List<SnowFlake> PopulateSnow(Canvas canvas,int count,double w,double h,Random rng){
+        var list=new List<SnowFlake>(count);
+        var white=Paint("#F2F7FF");
+        var warm=Paint("#FFF6D6");
+        var star6=BuildSnowStar(4.2);
+        var star4=BuildSnowStar(2.9);
+        for(int i=0;i<count;i++){
+            bool crystal=(i%3==0);
+            UIElement visual;
+            double size;
+            if(crystal){
+                bool big=(i%6==0);
+                size=big?8.4:5.8;
+                visual=new System.Windows.Shapes.Path{
+                    Data=big?star6:star4,
+                    Stroke=big?white:warm,
+                    StrokeThickness=big?1.15:0.9,
+                    StrokeStartLineCap=System.Windows.Media.PenLineCap.Round,
+                    StrokeEndLineCap=System.Windows.Media.PenLineCap.Round,
+                    Opacity=0.32+rng.NextDouble()*0.52,
+                    IsHitTestVisible=false
+                };
+            }else{
+                size=2.0+rng.NextDouble()*3.6;
+                visual=new System.Windows.Shapes.Ellipse{
+                    Width=size,Height=size,
+                    Fill=(i%5==0)?warm:white,
+                    Opacity=0.22+rng.NextDouble()*0.56,
+                    IsHitTestVisible=false
+                };
+            }
+            double x=rng.NextDouble()*w;
+            double y=rng.NextDouble()*h;
+            Canvas.SetLeft(visual,x);
+            Canvas.SetTop(visual,y);
+            canvas.Children.Add(visual);
+            list.Add(new SnowFlake{
+                Visual=visual,X=x,Y=y,
+                Speed=0.45+rng.NextDouble()*1.05,
+                Drift=0.25+rng.NextDouble()*0.55,
+                Phase=rng.NextDouble()*Math.PI*2.0,
+                Step=0.025+rng.NextDouble()*0.035
+            });
+        }
+        return list;
+    }
+    static void StepSnow(List<SnowFlake> flakes,Canvas canvas,double defW,double defH){
+        if(flakes==null||canvas==null)return;
+        double w=canvas.ActualWidth>40?canvas.ActualWidth:defW;
+        double h=canvas.ActualHeight>40?canvas.ActualHeight:defH;
+        for(int i=0;i<flakes.Count;i++){
+            var f=flakes[i];
+            f.Y+=f.Speed;
+            f.Phase+=f.Step;
+            f.X+=Math.Sin(f.Phase)*f.Drift;
+            if(f.Y>h+10){f.Y=-10;f.X=((f.X%w)+w)%w;}
+            if(f.X<-12)f.X=w+8;
+            else if(f.X>w+12)f.X=-8;
+            Canvas.SetLeft(f.Visual,f.X);
+            Canvas.SetTop(f.Visual,f.Y);
+        }
+    }
+    void ApplySnowState(bool enabled){
+        snowEnabled=enabled;
+        var vis=enabled?Visibility.Visible:Visibility.Collapsed;
+        var bg=Get<Canvas>("SnowLayer");if(bg!=null)bg.Visibility=vis;
+        var card=Get<Canvas>("CardSnow");if(card!=null)card.Visibility=vis;
+    }
+    void DrawHoneycomb(Canvas canvas){
+        const double r=25.0;
+        double dx=r*1.5,dy=r*Math.Sqrt(3.0);
+        var fill=Paint("#E6CF42");
+        var stroke=Paint("#F2DE63");
+        for(int col=-1;col<10;col++){
+            for(int row=-1;row<8;row++){
+                double cx=col*dx+14;
+                double cy=row*dy+((col&1)!=0?dy*0.5:0)+10;
+                double dist=Math.Sqrt((cx-150)*(cx-150)+(cy-116)*(cy-116));
+                double glow=Math.Max(0.0,1.0-dist/195.0);
+                if(glow<=0.02)continue;
+                var hex=new System.Windows.Media.StreamGeometry();
+                using(var g=hex.Open()){
+                    for(int v=0;v<6;v++){
+                        double a=v*Math.PI/3.0;
+                        var pt=new Point(cx+Math.Cos(a)*(r-2.2),cy+Math.Sin(a)*(r-2.2));
+                        if(v==0)g.BeginFigure(pt,true,true);else g.LineTo(pt,true,false);
+                    }
+                }
+                hex.Freeze();
+                canvas.Children.Add(new System.Windows.Shapes.Path{
+                    Data=hex,Fill=fill,Stroke=stroke,StrokeThickness=0.7,
+                    Opacity=0.02+glow*glow*0.11,IsHitTestVisible=false
+                });
+            }
+        }
+    }
+    void InitSnow(){
+        var rng=new Random(2026);
+        bgFlakes=PopulateSnow(Get<Canvas>("SnowLayer"),38,960,710,rng);
+        cardFlakes=PopulateSnow(Get<Canvas>("CardSnow"),26,310,330,rng);
+        bool on=!File.Exists(NoSnow);
+        ApplySnowState(on);
+        var snowToggle=Get<CheckBox>("SnowToggle");
+        if(snowToggle!=null){
+            snowToggle.IsChecked=on;
+            snowToggle.Click+=delegate{
+                bool yes=snowToggle.IsChecked==true;
+                try{SetFlag(NoSnow,!yes);ApplySnowState(yes);Notice(yes?"Новогодний снег включён.":"Снегопад выключен.");}
+                catch{snowToggle.IsChecked=!yes;Notice("Не удалось сохранить настройку.");}
+            };
+        }
+        snowTimer=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(40)};
+        snowTimer.Tick+=delegate{
+            if(window.IsVisible&&window.WindowState!=WindowState.Minimized){
+                if(snowEnabled){
+                    StepSnow(bgFlakes,Get<Canvas>("SnowLayer"),960,710);
+                    StepSnow(cardFlakes,Get<Canvas>("CardSnow"),310,330);
+                }
+                if((++timerTick)%25==0)UpdateUptimeDisplay();
+            }
+        };
+        snowTimer.Start();
+        window.Closed+=delegate{if(snowTimer!=null)snowTimer.Stop();};
+    }
+    void BindServers(){
+        DrawHoneycomb(Get<Canvas>("Waves"));
+        InitSnow();
         try{db=ReadVault();}
         catch{db=new Vault();locked=true;Notice("Не удалось открыть хранилище подписок. Запись отключена.");}
         Get<Button>("TabServers").Click+=delegate {ShowTab(true);};

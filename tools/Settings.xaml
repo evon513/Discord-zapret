@@ -1,38 +1,40 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- Title="DC" Width="956" Height="706" MinWidth="780" MinHeight="578" WindowStartupLocation="CenterScreen" Background="#0D1015" Foreground="#F4F6FA" FontSize="14" FontFamily="Segoe UI" UseLayoutRounding="True" SnapsToDevicePixels="True" TextOptions.TextFormattingMode="Display">
+ Title="DC" Width="956" Height="706" MinWidth="780" MinHeight="578" WindowStartupLocation="CenterScreen" Background="#0E1013" Foreground="#F4F6FA" FontSize="14" FontFamily="Segoe UI" UseLayoutRounding="True" SnapsToDevicePixels="True" TextOptions.TextFormattingMode="Display">
  <Window.Resources>
-  <SolidColorBrush x:Key="Hint" Color="#9DA9BA"/>
-  <SolidColorBrush x:Key="Mint" Color="#6AE7C2"/>
+  <SolidColorBrush x:Key="Hint" Color="#A1AAB8"/>
+  <SolidColorBrush x:Key="Mint" Color="#E4CE3B"/>
+  <SolidColorBrush x:Key="Snow" Color="#F0F6FF"/>
+  <SolidColorBrush x:Key="SnowShade" Color="#9BB3CE"/>
   <Style TargetType="Button">
-   <Setter Property="Background" Value="#252C36"/><Setter Property="Foreground" Value="#E3E9F1"/><Setter Property="Padding" Value="15,9"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FontWeight" Value="SemiBold"/>
+   <Setter Property="Background" Value="#232730"/><Setter Property="Foreground" Value="#E6ECF4"/><Setter Property="Padding" Value="15,9"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FontWeight" Value="SemiBold"/>
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
     <Grid><Border Name="Box" CornerRadius="9" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}"><ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/></Border>
     <Border Name="Hover" CornerRadius="9" IsHitTestVisible="False"/></Grid>
     <ControlTemplate.Triggers>
-     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Hover" Property="Background" Value="#16FFFFFF"/></Trigger>
-     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Hover" Property="BorderBrush" Value="#9FF1DE"/><Setter TargetName="Hover" Property="BorderThickness" Value="1"/></Trigger>
+     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Hover" Property="Background" Value="#18FFFFFF"/></Trigger>
+     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Hover" Property="BorderBrush" Value="#F3DF66"/><Setter TargetName="Hover" Property="BorderThickness" Value="1"/></Trigger>
      <Trigger Property="IsPressed" Value="True"><Setter TargetName="Box" Property="Opacity" Value=".73"/></Trigger>
      <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Box" Property="Opacity" Value=".42"/></Trigger>
     </ControlTemplate.Triggers>
    </ControlTemplate></Setter.Value></Setter>
   </Style>
-  <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="Background" Value="{StaticResource Mint}"/><Setter Property="Foreground" Value="#09241E"/><Setter Property="Padding" Value="20,10"/></Style>
-  <Style x:Key="Ghost" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="#AFBBCB"/><Setter Property="Padding" Value="10,8"/></Style>
+  <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="Background" Value="{StaticResource Mint}"/><Setter Property="Foreground" Value="#1A1708"/><Setter Property="Padding" Value="20,10"/></Style>
+  <Style x:Key="Ghost" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="#B0B9C8"/><Setter Property="Padding" Value="10,8"/></Style>
   <Style TargetType="CheckBox">
    <Setter Property="Cursor" Value="Hand"/><Setter Property="VerticalAlignment" Value="Center"/>
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
-    <Border x:Name="Track" Background="#414B5B" Width="40" Height="23" CornerRadius="13" Padding="4">
+    <Border x:Name="Track" Background="#3D4452" Width="40" Height="23" CornerRadius="13" Padding="4">
      <Ellipse x:Name="Thumb" Height="15" Width="15" Fill="White" HorizontalAlignment="Left"/>
     </Border>
     <ControlTemplate.Triggers>
      <Trigger Property="IsChecked" Value="True"><Setter TargetName="Track" Property="Background" Value="{StaticResource Mint}"/>
-       <Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right"/><Setter TargetName="Thumb" Property="Fill" Value="#0B312A"/></Trigger>
+       <Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right"/><Setter TargetName="Thumb" Property="Fill" Value="#1B1808"/></Trigger>
      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Track" Property="Opacity" Value=".8"/></Trigger>
     </ControlTemplate.Triggers>
    </ControlTemplate></Setter.Value></Setter>
   </Style>
   <Style x:Key="Card" TargetType="Border">
-   <Setter Property="Background" Value="#161B23"/><Setter Property="BorderBrush" Value="#272E39"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="17"/><Setter Property="Padding" Value="22,20"/>
+   <Setter Property="Background" Value="#16181E"/><Setter Property="BorderBrush" Value="#272B35"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="17"/><Setter Property="Padding" Value="22,20"/>
   </Style>
   <Style x:Key="Caption" TargetType="TextBlock">
    <Setter Property="FontSize" Value="19"/><Setter Property="FontWeight" Value="SemiBold"/>
@@ -42,26 +44,26 @@
    <Setter Property="Margin" Value="0,4,0,0"/><Setter Property="TextWrapping" Value="Wrap"/>
   </Style>
   <Style x:Key="Input" TargetType="Border">
-   <Setter Property="Background" Value="#10141B"/><Setter Property="BorderBrush" Value="#323B48"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="10"/>
-   <Style.Triggers><Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="BorderBrush" Value="#61CEB1"/></Trigger></Style.Triggers>
+   <Setter Property="Background" Value="#101217"/><Setter Property="BorderBrush" Value="#313642"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="10"/>
+   <Style.Triggers><Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="BorderBrush" Value="#DEC83C"/></Trigger></Style.Triggers>
   </Style>
   <Style TargetType="ScrollBar">
    <Setter Property="Width" Value="9"/>
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ScrollBar">
     <Track Name="PART_Track" IsDirectionReversed="True" Orientation="Vertical" Margin="7,0,1,0">
      <Track.DecreaseRepeatButton><RepeatButton Command="ScrollBar.PageUpCommand" Opacity="0"/></Track.DecreaseRepeatButton>
-     <Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType="Thumb"><Border Background="#475262" CornerRadius="3"/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+     <Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType="Thumb"><Border Background="#474E5C" CornerRadius="3"/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
      <Track.IncreaseRepeatButton><RepeatButton Command="ScrollBar.PageDownCommand" Opacity="0"/></Track.IncreaseRepeatButton>
     </Track></ControlTemplate></Setter.Value></Setter>
   </Style>
   <Style x:Key="FeedChoice" TargetType="MenuItem">
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="MenuItem">
     <Border Name="Surface" Background="Transparent" CornerRadius="7" Padding="12,9">
-     <TextBlock Name="Label" Foreground="#E4ECF6" Text="{TemplateBinding Header}" TextTrimming="CharacterEllipsis"/>
+     <TextBlock Name="Label" Foreground="#E6ECF6" Text="{TemplateBinding Header}" TextTrimming="CharacterEllipsis"/>
     </Border>
     <ControlTemplate.Triggers>
-     <Trigger Property="IsChecked" Value="True"><Setter TargetName="Label" Property="Foreground" Value="#6AE7C2"/></Trigger>
-     <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Surface" Property="Background" Value="#33404C"/></Trigger>
+     <Trigger Property="IsChecked" Value="True"><Setter TargetName="Label" Property="Foreground" Value="#F3DF66"/></Trigger>
+     <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Surface" Property="Background" Value="#2D2B1D"/></Trigger>
     </ControlTemplate.Triggers>
    </ControlTemplate></Setter.Value></Setter>
   </Style>
@@ -77,204 +79,231 @@
    <Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Cursor" Value="Hand"/>
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
     <Border Name="Row" Background="Transparent" Padding="12,9" Margin="0,1" CornerRadius="10" BorderThickness="1" BorderBrush="Transparent">
-     <DockPanel><Grid DockPanel.Dock="Left" Width="16" Height="16" Margin="0,0,14,0"><Ellipse Stroke="#536174" StrokeThickness="1.5" Name="Ring"/><Ellipse Name="Tick" Margin="4" Fill="Transparent"/></Grid><ContentPresenter/></DockPanel>
+     <DockPanel><Grid DockPanel.Dock="Left" Width="16" Height="16" Margin="0,0,14,0"><Ellipse Stroke="#555F70" StrokeThickness="1.5" Name="Ring"/><Ellipse Name="Tick" Margin="4" Fill="Transparent"/></Grid><ContentPresenter/></DockPanel>
     </Border>
     <ControlTemplate.Triggers>
-     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="#202731"/></Trigger>
-     <Trigger Property="IsSelected" Value="True"><Setter TargetName="Row" Property="Background" Value="#17312F"/><Setter TargetName="Row" Property="BorderBrush" Value="#347767"/><Setter TargetName="Ring" Property="Stroke" Value="#6AE7C2"/><Setter TargetName="Tick" Property="Fill" Value="#6AE7C2"/></Trigger>
+     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="#1E2129"/></Trigger>
+     <Trigger Property="IsSelected" Value="True"><Setter TargetName="Row" Property="Background" Value="#232013"/><Setter TargetName="Row" Property="BorderBrush" Value="#756822"/><Setter TargetName="Ring" Property="Stroke" Value="#E4CE3B"/><Setter TargetName="Tick" Property="Fill" Value="#E4CE3B"/></Trigger>
     </ControlTemplate.Triggers>
    </ControlTemplate></Setter.Value></Setter>
   </Style>
  </Window.Resources>
- <Grid Margin="24,18,24,10"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-  <DockPanel LastChildFill="False" Margin="0,0,0,18">
-   <Border CornerRadius="10" Width="36" Height="36" Background="{StaticResource Mint}"><Viewbox Margin="8"><Path Stroke="#102E2B" StrokeThickness="2.4" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M 2,17 L 10,17 15,6 23,6 M 19,2 L 23,6 19,10 M 2,6 H 7 L 9,10 M 16,14 L 18,17 H 23"/></Viewbox></Border>
-   <TextBlock Text="DC" FontSize="24" FontWeight="Bold" VerticalAlignment="Center" Margin="11,0,34,0"/>
-   <Button Name="Folder" DockPanel.Dock="Right" Style="{StaticResource Ghost}" ToolTip="Папка приложения" AutomationProperties.Name="Папка приложения"><Path Data="M1 4 Q1 2 3 2 H8 L11 5 H19 Q21 5 21 7 V16 Q21 18 19 18 H3 Q1 18 1 16 Z M2 8 H20" Stroke="#A7B3C5" StrokeThickness="1.6" StrokeLineJoin="Round"/></Button>
-   <Button Name="TabServers" Content="Подключение"/><Button Name="TabSettings" Margin="5,0" Content="Настройки"/><Button Name="TabTests" Content="Диагностика"/>
-  </DockPanel>
-  <Grid Name="ServersPage" Grid.Row="1">
-   <Grid.ColumnDefinitions><ColumnDefinition Width="34*" MaxWidth="370" MinWidth="246"/><ColumnDefinition Width="16"/><ColumnDefinition Width="66*"/></Grid.ColumnDefinitions>
-   <Grid><Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-    <Border Style="{StaticResource Card}" Padding="0" ClipToBounds="True">
-     <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0.8,1"><GradientStop Color="#1C282E" Offset="0"/><GradientStop Color="#131B22" Offset="1"/></LinearGradientBrush></Border.Background>
-     <Grid Margin="1">
-      <Viewbox Stretch="Fill" Margin="0,14">
-       <Canvas Width="300" Height="280" ClipToBounds="True" Name="Waves" IsHitTestVisible="False"/>
-      </Viewbox>
-      <Grid Margin="12,15,12,16"><Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-       <Viewbox MaxHeight="212" MaxWidth="212" StretchDirection="DownOnly">
-        <Grid Width="212" Height="212">
-         <Ellipse><Ellipse.Fill><RadialGradientBrush><GradientStop Offset="0.2" Color="#4853DBB5"/><GradientStop Offset="1" Color="#0053DBB5"/></RadialGradientBrush></Ellipse.Fill></Ellipse>
-         <Ellipse Stroke="#165FE6C2" Margin="10"/><Ellipse Stroke="#2A5FE6C2" Margin="27"/>
-         <Button Name="Disconnect" Width="124" Height="124" Background="{StaticResource Mint}" Foreground="#0D2A25" Cursor="Hand">
-          <Button.Template><ControlTemplate TargetType="Button"><Grid Name="Power">
-           <Ellipse Fill="{TemplateBinding Background}" Stroke="#65FFFFFF" StrokeThickness="1.3"/>
-           <Path Data="M20 2 V20 M10 8 A17 17 0 1 0 30 8" Stroke="{TemplateBinding Foreground}" HorizontalAlignment="Center" VerticalAlignment="Center" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeThickness="3.7"/>
-           <Ellipse Name="Light" Stroke="Transparent" StrokeThickness="3"/>
-          </Grid><ControlTemplate.Triggers>
-           <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Light" Property="Stroke" Value="#AAFFFFFF"/></Trigger>
-           <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Light" Property="Stroke" Value="White"/></Trigger>
-           <Trigger Property="IsPressed" Value="True"><Setter TargetName="Power" Property="Opacity" Value=".72"/></Trigger>
-           <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Power" Property="Opacity" Value=".55"/></Trigger>
-          </ControlTemplate.Triggers></ControlTemplate></Button.Template>
-         </Button>
-        </Grid>
+ <Grid>
+  <Canvas Name="SnowLayer" IsHitTestVisible="False" ClipToBounds="True"/>
+  <Path VerticalAlignment="Bottom" Height="7" Stretch="Fill" IsHitTestVisible="False" Opacity=".82" Data="M 0,7 L 0,4 Q 60,0 130,3.5 T 270,2.5 T 430,4 T 610,2 T 790,4 T 960,2.5 L 960,7 Z">
+   <Path.Fill><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#EEF5FF" Offset="0"/><GradientStop Color="#9AB2CC" Offset="1"/></LinearGradientBrush></Path.Fill>
+  </Path>
+  <Grid Margin="24,18,24,12"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+   <DockPanel LastChildFill="False" Margin="0,0,0,18">
+    <Grid Width="36" Height="36">
+     <Border CornerRadius="10" Background="{StaticResource Mint}"><Viewbox Margin="8"><Path Stroke="#1A1708" StrokeThickness="2.4" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M 2,17 L 10,17 15,6 23,6 M 19,2 L 23,6 19,10 M 2,6 H 7 L 9,10 M 16,14 L 18,17 H 23"/></Viewbox></Border>
+     <Path VerticalAlignment="Top" Height="6" Stretch="Fill" Margin="3,-1,3,0" IsHitTestVisible="False" Data="M 0,4 Q 7,0 15,2.5 Q 23,0 30,4 Q 23,6 15,4.5 Q 7,6 0,4 Z" Fill="#F2F7FF" Stroke="#9EB5CE" StrokeThickness="0.4"/>
+    </Grid>
+    <TextBlock Text="DC" FontSize="24" FontWeight="Bold" VerticalAlignment="Center" Margin="11,0,34,0"/>
+    <Button Name="Folder" DockPanel.Dock="Right" Style="{StaticResource Ghost}" ToolTip="Папка приложения" AutomationProperties.Name="Папка приложения"><Path Data="M1 4 Q1 2 3 2 H8 L11 5 H19 Q21 5 21 7 V16 Q21 18 19 18 H3 Q1 18 1 16 Z M2 8 H20" Stroke="#A7B3C5" StrokeThickness="1.6" StrokeLineJoin="Round"/></Button>
+    <Button Name="TabServers" Content="Подключение"/><Button Name="TabSettings" Margin="5,0" Content="Настройки"/><Button Name="TabTests" Content="Диагностика"/>
+   </DockPanel>
+   <Grid Name="ServersPage" Grid.Row="1">
+    <Grid.ColumnDefinitions><ColumnDefinition Width="34*" MaxWidth="370" MinWidth="246"/><ColumnDefinition Width="16"/><ColumnDefinition Width="66*"/></Grid.ColumnDefinitions>
+    <Grid><Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+     <Border Style="{StaticResource Card}" Padding="0" ClipToBounds="True">
+      <Border.Background><LinearGradientBrush StartPoint="0.15,0" EndPoint="0.85,1"><GradientStop Color="#1E1C14" Offset="0"/><GradientStop Color="#121418" Offset="1"/></LinearGradientBrush></Border.Background>
+      <Grid Margin="1">
+       <Viewbox Stretch="Fill" Margin="0,0">
+        <Canvas Width="300" Height="280" ClipToBounds="True" Name="Waves" IsHitTestVisible="False"/>
        </Viewbox>
-       <StackPanel Grid.Row="1" Margin="0,2,0,2">
-        <TextBlock Name="EngineState" TextAlignment="Center" FontWeight="SemiBold" FontSize="22" TextTrimming="CharacterEllipsis"/>
-        <Button Name="TelegramProxy" Content="Подключить Telegram" Visibility="Collapsed" FontSize="13" Padding="6,4" Margin="0,3,0,0" ToolTip="SOCKS5 127.0.0.1:17808 (loopback). После отключения DC выключи прокси в Telegram."/>
-        <TextBlock Name="EngineHint" TextAlignment="Center" Foreground="#B4C3CF" FontSize="12" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
-       </StackPanel>
+       <Canvas Name="CardSnow" IsHitTestVisible="False" ClipToBounds="True"/>
+       <Path VerticalAlignment="Top" Height="8" Stretch="Fill" Margin="14,-1,14,0" IsHitTestVisible="False" Data="M 0,4 Q 35,0 75,3 T 165,2 T 250,3.5 T 300,4 Q 250,7.5 190,6 T 95,7 T 0,4 Z">
+        <Path.Fill><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#F4F8FF" Offset="0"/><GradientStop Color="#A8BED6" Offset="1"/></LinearGradientBrush></Path.Fill>
+       </Path>
+       <Grid Margin="12,15,12,14"><Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <Viewbox MaxHeight="206" MaxWidth="206" StretchDirection="DownOnly">
+         <Grid Width="212" Height="212">
+          <Ellipse><Ellipse.Fill><RadialGradientBrush><GradientStop Offset="0.22" Color="#5CE5CF3C"/><GradientStop Offset="1" Color="#00E5CF3C"/></RadialGradientBrush></Ellipse.Fill></Ellipse>
+          <Ellipse Stroke="#1AE5CF3C" Margin="11"/><Ellipse Stroke="#30E5CF3C" Margin="27"/>
+          <Button Name="Disconnect" Width="126" Height="126" Background="{StaticResource Mint}" Foreground="White" Cursor="Hand">
+           <Button.Template><ControlTemplate TargetType="Button"><Grid Name="Power">
+            <Ellipse Fill="{TemplateBinding Background}" Stroke="#85FFF5BF" StrokeThickness="1.5"/>
+            <Path Data="M20 2 V20 M10 8 A17 17 0 1 0 30 8" Stroke="{TemplateBinding Foreground}" HorizontalAlignment="Center" VerticalAlignment="Center" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeThickness="3.7"/>
+            <Path IsHitTestVisible="False" Data="M 12,26 A 64,64 0 0 1 114,26 C 117,31 112,35 107,31 C 96,17 81,10 63,10 C 45,10 30,17 19,31 C 14,35 9,31 12,26 Z" Fill="#8DA5BF" Opacity=".85" Margin="0,2,0,0"/>
+            <Path IsHitTestVisible="False" Data="M 12,24 A 64,64 0 0 1 114,24 C 117,29 112,33 107,29 C 96,14 81,7 63,7 C 45,7 30,14 19,29 C 14,33 9,29 12,24 Z" Fill="#F5F9FF"/>
+            <Ellipse Name="Light" Stroke="Transparent" StrokeThickness="3"/>
+           </Grid><ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Light" Property="Stroke" Value="#B5FFF7CC"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Light" Property="Stroke" Value="White"/></Trigger>
+            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Power" Property="Opacity" Value=".74"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Power" Property="Opacity" Value=".55"/></Trigger>
+           </ControlTemplate.Triggers></ControlTemplate></Button.Template>
+          </Button>
+         </Grid>
+        </Viewbox>
+        <StackPanel Grid.Row="1" Margin="0,0,0,2">
+         <TextBlock Name="EngineState" TextAlignment="Center" FontWeight="SemiBold" FontSize="20" TextTrimming="CharacterEllipsis"/>
+         <TextBlock Name="ConnectTimer" TextAlignment="Center" FontWeight="Bold" FontSize="22" Foreground="White" Margin="0,1,0,0" Visibility="Collapsed"/>
+         <Button Name="TelegramProxy" Content="Подключить Telegram" Visibility="Collapsed" FontSize="13" Padding="6,4" Margin="0,3,0,0" ToolTip="SOCKS5 127.0.0.1:17808 (loopback). После отключения DC выключи прокси в Telegram."/>
+         <TextBlock Name="EngineHint" TextAlignment="Center" Foreground="#B4BCC8" FontSize="12" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
+        </StackPanel>
+       </Grid>
       </Grid>
-     </Grid>
-    </Border>
-    <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0,14,0,0" Padding="16">
-     <DockPanel><Button Name="QuickZap" DockPanel.Dock="Right" Padding="12,8" VerticalAlignment="Center" FontSize="13"/>
-      <StackPanel><TextBlock Text="Zapret" FontSize="16" FontWeight="SemiBold"/><StackPanel Orientation="Horizontal" Margin="0,4,0,0"><Ellipse Name="StateDot" Width="7" Height="7" Margin="0,1,7,0"/><TextBlock Name="State" FontSize="13" Foreground="#B3BECE"/></StackPanel></StackPanel>
-     </DockPanel>
-    </Border>
-    <Border Grid.Row="2" Style="{StaticResource Card}" Margin="0,14,0,0" Padding="16,14">
-     <StackPanel><TextBlock Text="Открыть через прокси" FontWeight="SemiBold" FontSize="14"/>
-      <UniformGrid Columns="2" Margin="-3,11,-3,0">
-       <Button Name="ShortVideo" Margin="3,0" Padding="5,9" ToolTip="YouTube в отдельном окне Edge"><StackPanel Orientation="Horizontal"><Grid Width="17" Height="12" Margin="0,1,7,0"><Border CornerRadius="4" Background="#FF5361"/><Path Fill="White" Data="M7 3 L12 6 7 9Z"/></Grid><TextBlock Text="YouTube" FontSize="13"/></StackPanel></Button>
-       <Button Name="PrivateVideo" Margin="3,0" Padding="5,9" ToolTip="Отдельное окно Edge InPrivate"><StackPanel Orientation="Horizontal"><TextBlock Text="Pornhub" FontSize="13"/><Path Data="M1 10 L10 1 M2 1 H10 V9" Stroke="#BDC7D5" StrokeThickness="1.5" Margin="8,1,0,0" VerticalAlignment="Center"/></StackPanel></Button>
-      </UniformGrid></StackPanel>
-    </Border>
-   </Grid>
-   <Border Grid.Column="2" Style="{StaticResource Card}" Padding="21,18">
-    <Grid>
-     <Grid Name="ServerList">
-      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-      <DockPanel><Button Name="ExpandImport" DockPanel.Dock="Right" Content="＋  Добавить" Foreground="{StaticResource Mint}" Background="#1B3834" Padding="12,7"/>
-       <TextBlock Text="Серверы" Style="{StaticResource Caption}" VerticalAlignment="Center"/></DockPanel>
-      <DockPanel Grid.Row="1" Margin="0,12,0,10">
-       <Button DockPanel.Dock="Right" Name="RemoveFeed" Style="{StaticResource Ghost}" ToolTip="Удалить подписку" AutomationProperties.Name="Удалить подписку"><Path Stroke="#AFBBCB" StrokeThickness="1.5" StrokeLineJoin="Round" Data="M0 4 H18 M6 4 V1 H12 V4 M3 4 L4 18 H14 L15 4 M7 8 V14 M11 8 V14"/></Button>
-       <Button DockPanel.Dock="Right" Name="Renew" Style="{StaticResource Ghost}" ToolTip="Обновить подписку (F5)" FontSize="13" Foreground="#68E2C3" Content="Обновить"/>
-       <Button DockPanel.Dock="Right" Name="ShowLink" Style="{StaticResource Ghost}" ToolTip="Показать ссылку подписки" Content="Ссылка" FontSize="13"/>
-       <Button Name="Provider" ToolTip="Выбрать подписку" Padding="8,7" Margin="0,0,7,0" Background="#202731"/>
+     </Border>
+     <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0,14,0,0" Padding="16">
+      <DockPanel><Button Name="QuickZap" DockPanel.Dock="Right" Padding="12,8" VerticalAlignment="Center" FontSize="13"/>
+       <StackPanel><TextBlock Text="Zapret" FontSize="16" FontWeight="SemiBold"/><StackPanel Orientation="Horizontal" Margin="0,4,0,0"><Ellipse Name="StateDot" Width="7" Height="7" Margin="0,1,7,0"/><TextBlock Name="State" FontSize="13" Foreground="#B3BECE"/></StackPanel></StackPanel>
       </DockPanel>
-      <Border Name="FilterBar" Grid.Row="2" Style="{StaticResource Input}" Padding="11,8" Margin="0,0,0,10">
-       <DockPanel>
-        <Path Data="M12 12 L17 17 M13 7 A6 6 0 1 0 1 7 A6 6 0 1 0 13 7" Stroke="#A1ADBE" StrokeThickness="1.6" VerticalAlignment="Center" Margin="0,0,9,0"/>
-        <TextBlock DockPanel.Dock="Right" Name="NodeCount" Foreground="{StaticResource Hint}" VerticalAlignment="Center" FontSize="12" Margin="8,0,0,0"/>
-        <Grid><TextBox Name="Search" Background="Transparent" BorderThickness="0" Foreground="White" CaretBrush="White" AutomationProperties.Name="Поиск серверов"/>
-         <TextBlock Name="SearchHint" Text="Найти сервер" Margin="2,0" Foreground="#8593A6" IsHitTestVisible="False" VerticalAlignment="Center"/></Grid>
-       </DockPanel>
-      </Border>
-      <ListBox Name="NodeList" Grid.Row="3" Background="Transparent" BorderThickness="0" Foreground="White" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-       <ListBox.ItemTemplate><DataTemplate><DockPanel>
-        <Border DockPanel.Dock="Right" Background="#16AFC6D6" CornerRadius="5" Padding="8,4" Margin="12,0,0,0" VerticalAlignment="Center">
-         <TextBlock Text="{Binding Kind}" Foreground="#B4C6D8" FontSize="11" FontWeight="SemiBold"/></Border>
-        <StackPanel DockPanel.Dock="Right" VerticalAlignment="Center" HorizontalAlignment="Right" ToolTip="{Binding ProbeHint}"><TextBlock HorizontalAlignment="Right" FontSize="12" Margin="6,0,0,0" Text="{Binding LastProbe}">
-         <TextBlock.Style><Style TargetType="TextBlock">
-          <Setter Property="Foreground" Value="#77E6C6"/>
-          <Style.Triggers>
-           <DataTrigger Binding="{Binding LastProbe}" Value="Ошибка"><Setter Property="Foreground" Value="#FFB49D"/></DataTrigger>
-           <DataTrigger Binding="{Binding LastProbe}" Value="Проверка…"><Setter Property="Foreground" Value="#A1ADBF"/></DataTrigger>
-          </Style.Triggers>
-         </Style></TextBlock.Style>
-        </TextBlock>
-        <TextBlock Text="{Binding Tcp}" FontSize="11" Foreground="#A1ADBF" HorizontalAlignment="Right"/></StackPanel>
-        <StackPanel><TextBlock Text="{Binding Name}" FontWeight="SemiBold" ToolTip="{Binding Name}" TextTrimming="CharacterEllipsis"/>
-         <TextBlock Text="{Binding Detail}" Foreground="#A1ADBF" FontSize="12" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/></StackPanel>
-       </DockPanel></DataTemplate></ListBox.ItemTemplate>
-      </ListBox>
-      <StackPanel Grid.Row="3" Name="Empty" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False">
-       <TextBlock Name="EmptyName" TextAlignment="Center" FontSize="16" FontWeight="SemiBold"/><TextBlock Name="EmptyHint" Style="{StaticResource Small}"/>
-      </StackPanel>
-      <StackPanel Grid.Row="3" Name="Limited" Visibility="Collapsed" VerticalAlignment="Center" MaxWidth="395">
-       <TextBlock Text="Лимит устройств исчерпан" FontSize="19" FontWeight="SemiBold" HorizontalAlignment="Center" Foreground="#FFD1A3"/>
-       <TextBlock Text="Ссылка сохранена. Освободи одно место в кабинете провайдера и повтори загрузку серверов." Style="{StaticResource Small}" TextAlignment="Center" Margin="0,10,0,20"/>
-       <Button Name="RetryFeed" Content="Загрузить серверы" Style="{StaticResource Primary}" HorizontalAlignment="Center"/>
-      </StackPanel>
-      <StackPanel Name="ListActions" Grid.Row="4">
-       <DockPanel><Button DockPanel.Dock="Right" Name="SortDelay" Content="По пингу ↑" FontSize="12" Style="{StaticResource Ghost}" ToolTip="Сортировать по времени ответа HTTPS"/><TextBlock Name="FeedHint" Foreground="{StaticResource Hint}" FontSize="12" Margin="2,9,0,10" TextTrimming="CharacterEllipsis"/></DockPanel>
-       <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="10"/><ColumnDefinition/></Grid.ColumnDefinitions>
-        <UniformGrid Columns="2"><Button Name="TestNode" Content="Пинг" Padding="4,9" Margin="0,0,4,0" ToolTip="Время ответа HTTPS через выбранный сервер"/><Button Name="ProbeAll" Content="Пинг всех" Margin="4,0,0,0" Padding="3,9" ToolTip="Параллельная проверка TCP и HTTPS без переключения сервера"/></UniformGrid>
-        <Button Grid.Column="2" Name="Switch" Style="{StaticResource Primary}" Content="Подключить"/>
-       </Grid>
-      </StackPanel>
-     </Grid>
-     <Border Name="AddCard" VerticalAlignment="Center">
-      <StackPanel MaxWidth="426">
-       <Grid Width="106" Height="88" Margin="0,0,0,18">
-        <Ellipse Width="86" Height="86" Fill="#1B302F"/>
-        <Path Stroke="#82DCC2" StrokeThickness="2.2" StrokeLineJoin="Round" Data="M34 22 H72 Q76 22 76 26 V37 Q76 41 72 41 H34 Q30 41 30 37 V26 Q30 22 34 22 Z M34 47 H72 Q76 47 76 51 V62 Q76 66 72 66 H34 Q30 66 30 62 V51 Q30 47 34 47 Z M38 31 H42 M38 56 H42 M52 31 H67 M52 56 H67"/>
-        <Ellipse Width="30" Height="30" Fill="#6AE7C2" Stroke="#161B23" StrokeThickness="3" Margin="52,43,0,0"/>
-        <Path Stroke="#12332C" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M74 66 H84 M79 61 V71"/>
-       </Grid>
-       <TextBlock Name="ImportTitle" FontSize="23" TextAlignment="Center" FontWeight="SemiBold" Text="Добавить серверы"/>
-       <TextBlock Name="ImportHint" Text="Вставь ссылку на подписку или отдельный сервер" Style="{StaticResource Small}" TextAlignment="Center" Margin="0,8,0,22"/>
-       <Border Style="{StaticResource Input}" Padding="12,5,5,5">
-        <DockPanel><Button Name="Paste" Content="Вставить" FontSize="13" DockPanel.Dock="Right" Padding="12,8" Margin="7,0,0,0"/>
-         <Grid><TextBox Name="InputLink" Background="Transparent" Foreground="#F3F4FC" BorderThickness="0" CaretBrush="White" VerticalContentAlignment="Center" AutomationProperties.Name="Ссылка на подписку" AcceptsReturn="True" TextWrapping="Wrap" MaxLines="3" VerticalScrollBarVisibility="Auto" IsUndoEnabled="False" SpellCheck.IsEnabled="False"/>
-          <TextBlock Name="LinkHint" Text="Ссылка на подписку" Margin="2,0" VerticalAlignment="Center" Foreground="#8896A9" IsHitTestVisible="False"/></Grid>
-        </DockPanel>
-       </Border>
-       <DockPanel Height="43" Margin="0,12,0,0">
-        <Button Name="LoadFile" Content="Из файла" DockPanel.Dock="Right" Margin="9,0,0,0" ToolTip="Импорт списка серверов, Base64 или JSON Xray без обращения к провайдеру"/>
-        <Button Name="Import" Style="{StaticResource Primary}" Content="Добавить"/>
-       </DockPanel>
-       <DockPanel Margin="0,11,0,0" LastChildFill="True">
-        <CheckBox DockPanel.Dock="Right" Name="SecureLink" AutomationProperties.Name="Шифровать адрес на диске"/>
-        <TextBlock VerticalAlignment="Center" Foreground="{StaticResource Hint}" FontSize="13" Text="Шифровать ссылку на диске"/>
-       </DockPanel>
-       <TextBlock Name="ImportStatus" TextWrapping="Wrap" TextAlignment="Center" Margin="0,10,0,0" Foreground="{StaticResource Hint}" FontSize="13" Text="Ссылка видна целиком. Не публикуй её." ToolTip="Нажми, чтобы скопировать только сообщение без ссылки." Cursor="Hand"/>
-       <Button Name="CollapseImport" Style="{StaticResource Ghost}" Margin="0,10,0,0" Content="Вернуться к списку"/>
-      </StackPanel>
+     </Border>
+     <Border Grid.Row="2" Style="{StaticResource Card}" Margin="0,14,0,0" Padding="16,14">
+      <StackPanel><TextBlock Text="Открыть через прокси" FontWeight="SemiBold" FontSize="14"/>
+       <UniformGrid Columns="2" Margin="-3,11,-3,0">
+        <Button Name="ShortVideo" Margin="3,0" Padding="5,9" ToolTip="YouTube в отдельном окне Edge"><StackPanel Orientation="Horizontal"><Grid Width="17" Height="12" Margin="0,1,7,0"><Border CornerRadius="4" Background="#FF5361"/><Path Fill="White" Data="M7 3 L12 6 7 9Z"/></Grid><TextBlock Text="YouTube" FontSize="13"/></StackPanel></Button>
+        <Button Name="PrivateVideo" Margin="3,0" Padding="5,9" ToolTip="Отдельное окно Edge InPrivate"><StackPanel Orientation="Horizontal"><TextBlock Text="Pornhub" FontSize="13"/><Path Data="M1 10 L10 1 M2 1 H10 V9" Stroke="#BDC7D5" StrokeThickness="1.5" Margin="8,1,0,0" VerticalAlignment="Center"/></StackPanel></Button>
+       </UniformGrid></StackPanel>
      </Border>
     </Grid>
-   </Border>
-  </Grid>
-  <ScrollViewer Grid.Row="1" Name="NetworkPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-   <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
-    <StackPanel>
-     <Border Style="{StaticResource Card}"><StackPanel>
-      <TextBlock Text="Запуск" Style="{StaticResource Caption}"/>
-      <DockPanel Margin="0,14,0,0"><CheckBox DockPanel.Dock="Right" Name="Startup" AutomationProperties.Name="Запускать при входе в Windows"/><StackPanel Margin="0,0,12,0"><TextBlock Text="Запускать при входе в Windows" FontWeight="SemiBold" TextWrapping="Wrap"/><TextBlock  Style="{StaticResource Small}" Text="Windows запросит права администратора."/></StackPanel></DockPanel>
-      <DockPanel Margin="0,14,0,0"><CheckBox DockPanel.Dock="Right" Name="LinkHapp" AutomationProperties.Name="Восстанавливать подключение"/><StackPanel Margin="0,0,12,0"><TextBlock Text="Восстанавливать подключение" FontWeight="SemiBold" TextWrapping="Wrap"/><TextBlock Name="HappStatus" Style="{StaticResource Small}" Text=""/></StackPanel></DockPanel>
-      <DockPanel Margin="0,14,0,0"><CheckBox DockPanel.Dock="Right" Name="WithZap" AutomationProperties.Name="Запускать Zapret вместе с сервером"/><StackPanel Margin="0,0,12,0"><TextBlock Text="Запускать Zapret вместе с сервером" FontWeight="SemiBold" TextWrapping="Wrap"/><TextBlock  Style="{StaticResource Small}" Text="Можно включить или остановить отдельно."/></StackPanel></DockPanel>
-     </StackPanel></Border>
-     <Border Style="{StaticResource Card}" Margin="0,14,0,0"><StackPanel>
-      <TextBlock Text="Маршруты" Style="{StaticResource Caption}"/>
-      <TextBlock Margin="0,14,0,0" TextWrapping="Wrap" Text="Сервер DC" FontWeight="SemiBold"/><TextBlock Style="{StaticResource Small}" Text="Telegram, ChatGPT, Codex и Dead by Daylight. Для игры нужен сервер с поддержкой UDP."/>
-      <TextBlock Margin="0,14,0,0" Text="Остальные приложения" FontWeight="SemiBold"/><TextBlock Style="{StaticResource Small}" Text="Напрямую. Окна YouTube и Pornhub используют прокси."/>
-      <TextBlock Name="HappPath" Margin="0,10,0,0" FontSize="12" Foreground="{StaticResource Hint}" TextTrimming="CharacterEllipsis"/>
-      <UniformGrid Columns="2" Margin="0,8,0,0"><Button Name="HappFind" Margin="0,0,4,0" Content="Найти Happ" ToolTip="Найти запущенный Happ"/><Button Name="HappBrowse" Margin="4,0,0,0" Content="Указать путь…"/></UniformGrid>
-      <Button Name="HappOpen" Margin="0,8,0,0" Content="Открыть Happ"/>
-     </StackPanel></Border>
-    </StackPanel>
-    <StackPanel Grid.Column="2">
-     <Border Style="{StaticResource Card}"><StackPanel>
-      <DockPanel><Button DockPanel.Dock="Right" Name="Run" Foreground="#102A28"/><TextBlock Text="Zapret" Style="{StaticResource Caption}" VerticalAlignment="Center"/></DockPanel>
-      <TextBlock Name="RunInfo" Style="{StaticResource Small}" Margin="0,9,0,0"/>
-      <DockPanel Margin="0,14,0,0"><CheckBox DockPanel.Dock="Right" Name="Learn" AutomationProperties.Name="Определять блокировки"/><StackPanel Margin="0,0,12,0"><TextBlock Text="Определять блокировки" FontWeight="SemiBold" TextWrapping="Wrap"/><TextBlock  Style="{StaticResource Small}" Text="Добавлять домен при трёх признаках блокировки за минуту."/></StackPanel></DockPanel>
-      <DockPanel Margin="0,14,0,0"><CheckBox DockPanel.Dock="Right" Name="Alternate" AutomationProperties.Name="Запасной режим ALT2"/><StackPanel Margin="0,0,12,0"><TextBlock Text="Запасной режим ALT2" FontWeight="SemiBold" TextWrapping="Wrap"/><TextBlock  Style="{StaticResource Small}" Text="Для YouTube и Telegram Web. После смены режима перезапусти Zapret."/></StackPanel></DockPanel>
-     </StackPanel></Border>
-     <Border Style="{StaticResource Card}" Margin="0,14,0,0"><StackPanel>
-      <TextBlock Text="Списки сайтов" Style="{StaticResource Caption}"/><TextBlock Style="{StaticResource Small}" Margin="0,8,0,6" Text="Действуют только в Zapret. Откроются в Блокноте."/>
-      <Button Name="Bypass" Margin="0,9,0,0" Content="Всегда обходить"/><Button Name="Direct" Margin="0,8,0,0" Content="Исключения"/><Button Name="Learned" Margin="0,8,0,0" Content="Автосписок"/>
-     </StackPanel></Border>
-    </StackPanel>
+    <Grid Grid.Column="2">
+     <Border Style="{StaticResource Card}" Padding="21,18">
+      <Grid>
+       <Grid Name="ServerList">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <DockPanel><Button Name="ExpandImport" DockPanel.Dock="Right" Content="＋  Добавить" Foreground="#F3DF66" Background="#2C2816" Padding="12,7"/>
+         <TextBlock Text="Серверы" Style="{StaticResource Caption}" VerticalAlignment="Center"/></DockPanel>
+        <DockPanel Grid.Row="1" Margin="0,12,0,10">
+         <Button DockPanel.Dock="Right" Name="RemoveFeed" Style="{StaticResource Ghost}" ToolTip="Удалить подписку" AutomationProperties.Name="Удалить подписку"><Path Stroke="#AFBBCB" StrokeThickness="1.5" StrokeLineJoin="Round" Data="M0 4 H18 M6 4 V1 H12 V4 M3 4 L4 18 H14 L15 4 M7 8 V14 M11 8 V14"/></Button>
+         <Button DockPanel.Dock="Right" Name="Renew" Style="{StaticResource Ghost}" ToolTip="Обновить подписку (F5)" FontSize="13" Foreground="#E8D142" Content="Обновить"/>
+         <Button DockPanel.Dock="Right" Name="ShowLink" Style="{StaticResource Ghost}" ToolTip="Показать ссылку подписки" Content="Ссылка" FontSize="13"/>
+         <Button Name="Provider" ToolTip="Выбрать подписку" Padding="8,7" Margin="0,0,7,0" Background="#1F222B"/>
+        </DockPanel>
+        <Border Name="FilterBar" Grid.Row="2" Style="{StaticResource Input}" Padding="11,8" Margin="0,0,0,10">
+         <DockPanel>
+          <Path Data="M12 12 L17 17 M13 7 A6 6 0 1 0 1 7 A6 6 0 1 0 13 7" Stroke="#A1ADBE" StrokeThickness="1.6" VerticalAlignment="Center" Margin="0,0,9,0"/>
+          <TextBlock DockPanel.Dock="Right" Name="NodeCount" Foreground="{StaticResource Hint}" VerticalAlignment="Center" FontSize="12" Margin="8,0,0,0"/>
+          <Grid><TextBox Name="Search" Background="Transparent" BorderThickness="0" Foreground="White" CaretBrush="White" AutomationProperties.Name="Поиск серверов"/>
+           <TextBlock Name="SearchHint" Text="Найти сервер" Margin="2,0" Foreground="#8593A6" IsHitTestVisible="False" VerticalAlignment="Center"/></Grid>
+         </DockPanel>
+        </Border>
+        <ListBox Name="NodeList" Grid.Row="3" Background="Transparent" BorderThickness="0" Foreground="White" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+         <ListBox.ItemTemplate><DataTemplate><DockPanel>
+          <Border DockPanel.Dock="Right" Background="#1CE4CE3B" CornerRadius="5" Padding="8,4" Margin="12,0,0,0" VerticalAlignment="Center">
+           <TextBlock Text="{Binding Kind}" Foreground="#DDD5A8" FontSize="11" FontWeight="SemiBold"/></Border>
+          <StackPanel DockPanel.Dock="Right" VerticalAlignment="Center" HorizontalAlignment="Right" ToolTip="{Binding ProbeHint}"><TextBlock HorizontalAlignment="Right" FontSize="12" Margin="6,0,0,0" Text="{Binding LastProbe}">
+           <TextBlock.Style><Style TargetType="TextBlock">
+            <Setter Property="Foreground" Value="#6AE5BC"/>
+            <Style.Triggers>
+             <DataTrigger Binding="{Binding LastProbe}" Value="Ошибка"><Setter Property="Foreground" Value="#FFB49D"/></DataTrigger>
+             <DataTrigger Binding="{Binding LastProbe}" Value="Проверка…"><Setter Property="Foreground" Value="#A1ADBF"/></DataTrigger>
+            </Style.Triggers>
+           </Style></TextBlock.Style>
+          </TextBlock>
+          <TextBlock Text="{Binding Tcp}" FontSize="11" Foreground="#A1ADBF" HorizontalAlignment="Right"/></StackPanel>
+          <StackPanel><TextBlock Text="{Binding Name}" FontWeight="SemiBold" ToolTip="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+           <TextBlock Text="{Binding Detail}" Foreground="#A1ADBF" FontSize="12" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/></StackPanel>
+         </DockPanel></DataTemplate></ListBox.ItemTemplate>
+        </ListBox>
+        <StackPanel Grid.Row="3" Name="Empty" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False">
+         <TextBlock Name="EmptyName" TextAlignment="Center" FontSize="16" FontWeight="SemiBold"/><TextBlock Name="EmptyHint" Style="{StaticResource Small}"/>
+        </StackPanel>
+        <StackPanel Grid.Row="3" Name="Limited" Visibility="Collapsed" VerticalAlignment="Center" MaxWidth="395">
+         <TextBlock Text="Лимит устройств исчерпан" FontSize="19" FontWeight="SemiBold" HorizontalAlignment="Center" Foreground="#FFD1A3"/>
+         <TextBlock Text="Ссылка сохранена. Освободи одно место в кабинете провайдера и повтори загрузку серверов." Style="{StaticResource Small}" TextAlignment="Center" Margin="0,10,0,20"/>
+         <Button Name="RetryFeed" Content="Загрузить серверы" Style="{StaticResource Primary}" HorizontalAlignment="Center"/>
+        </StackPanel>
+        <StackPanel Name="ListActions" Grid.Row="4">
+         <DockPanel><Button DockPanel.Dock="Right" Name="SortDelay" Content="По пингу ↑" FontSize="12" Style="{StaticResource Ghost}" ToolTip="Сортировать по времени ответа HTTPS"/><TextBlock Name="FeedHint" Foreground="{StaticResource Hint}" FontSize="12" Margin="2,9,0,10" TextTrimming="CharacterEllipsis"/></DockPanel>
+         <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="10"/><ColumnDefinition/></Grid.ColumnDefinitions>
+          <UniformGrid Columns="2"><Button Name="TestNode" Content="Пинг" Padding="4,9" Margin="0,0,4,0" ToolTip="Время ответа HTTPS через выбранный сервер"/><Button Name="ProbeAll" Content="Пинг всех" Margin="4,0,0,0" Padding="3,9" ToolTip="Параллельная проверка TCP и HTTPS без переключения сервера"/></UniformGrid>
+          <Button Grid.Column="2" Name="Switch" Style="{StaticResource Primary}" Content="Подключить"/>
+         </Grid>
+        </StackPanel>
+       </Grid>
+       <Border Name="AddCard" VerticalAlignment="Center">
+        <StackPanel MaxWidth="426">
+         <Grid Width="106" Height="88" Margin="0,0,0,18">
+          <Ellipse Width="86" Height="86" Fill="#272415"/>
+          <Path Stroke="#E6CF42" StrokeThickness="2.2" StrokeLineJoin="Round" Data="M34 22 H72 Q76 22 76 26 V37 Q76 41 72 41 H34 Q30 41 30 37 V26 Q30 22 34 22 Z M34 47 H72 Q76 47 76 51 V62 Q76 66 72 66 H34 Q30 66 30 62 V51 Q30 47 34 47 Z M38 31 H42 M38 56 H42 M52 31 H67 M52 56 H67"/>
+          <Ellipse Width="30" Height="30" Fill="#E4CE3B" Stroke="#16181E" StrokeThickness="3" Margin="52,43,0,0"/>
+          <Path Stroke="#1A1708" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M74 66 H84 M79 61 V71"/>
+         </Grid>
+         <TextBlock Name="ImportTitle" FontSize="23" TextAlignment="Center" FontWeight="SemiBold" Text="Добавить серверы"/>
+         <TextBlock Name="ImportHint" Text="Вставь ссылку на подписку или отдельный сервер" Style="{StaticResource Small}" TextAlignment="Center" Margin="0,8,0,22"/>
+         <Border Style="{StaticResource Input}" Padding="12,5,5,5">
+          <DockPanel><Button Name="Paste" Content="Вставить" FontSize="13" DockPanel.Dock="Right" Padding="12,8" Margin="7,0,0,0"/>
+           <Grid><TextBox Name="InputLink" Background="Transparent" Foreground="#F3F4FC" BorderThickness="0" CaretBrush="White" VerticalContentAlignment="Center" AutomationProperties.Name="Ссылка на подписку" AcceptsReturn="True" TextWrapping="Wrap" MaxLines="3" VerticalScrollBarVisibility="Auto" IsUndoEnabled="False" SpellCheck.IsEnabled="False"/>
+            <TextBlock Name="LinkHint" Text="Ссылка на подписку" Margin="2,0" VerticalAlignment="Center" Foreground="#8896A9" IsHitTestVisible="False"/></Grid>
+          </DockPanel>
+         </Border>
+         <DockPanel Height="43" Margin="0,12,0,0">
+          <Button Name="LoadFile" Content="Из файла" DockPanel.Dock="Right" Margin="9,0,0,0" ToolTip="Импорт списка серверов, Base64 или JSON Xray без обращения к провайдеру"/>
+          <Button Name="Import" Style="{StaticResource Primary}" Content="Добавить"/>
+         </DockPanel>
+         <DockPanel Margin="0,11,0,0" LastChildFill="True">
+          <CheckBox DockPanel.Dock="Right" Name="SecureLink" AutomationProperties.Name="Шифровать адрес на диске"/>
+          <TextBlock VerticalAlignment="Center" Foreground="{StaticResource Hint}" FontSize="13" Text="Шифровать ссылку на диске"/>
+         </DockPanel>
+         <TextBlock Name="ImportStatus" TextWrapping="Wrap" TextAlignment="Center" Margin="0,10,0,0" Foreground="{StaticResource Hint}" FontSize="13" Text="Ссылка видна целиком. Не публикуй её." ToolTip="Нажми, чтобы скопировать только сообщение без ссылки." Cursor="Hand"/>
+         <Button Name="CollapseImport" Style="{StaticResource Ghost}" Margin="0,10,0,0" Content="Вернуться к списку"/>
+        </StackPanel>
+       </Border>
+      </Grid>
+     </Border>
+     <Path VerticalAlignment="Top" Height="7" Stretch="Fill" Margin="18,-1,18,0" IsHitTestVisible="False" Data="M 0,4 Q 70,0 140,3 T 280,2 T 420,3.5 T 560,4 Q 470,7 360,5.5 T 180,6.5 T 0,4 Z">
+      <Path.Fill><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#F4F8FF" Offset="0"/><GradientStop Color="#A8BED6" Offset="1"/></LinearGradientBrush></Path.Fill>
+     </Path>
+    </Grid>
    </Grid>
-  </ScrollViewer>
-  <ScrollViewer Grid.Row="1" Name="TestsPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-   <Border Style="{StaticResource Card}" VerticalAlignment="Top" Padding="22,14">
-    <StackPanel>
-     <DockPanel><Button Name="Test" Style="{StaticResource Primary}" DockPanel.Dock="Right" Content="Проверить" MinWidth="130" VerticalAlignment="Center"/>
-      <StackPanel Margin="0,0,10,0"><TextBlock Text="Доступность сервисов" Style="{StaticResource Caption}"/>
-       <TextBlock Name="RouteInfo" Style="{StaticResource Small}"/>
-       <TextBlock Name="TunDiagInfo" Visibility="Collapsed" Foreground="#FFC18E" FontSize="12" Margin="0,3,0,0" TextWrapping="Wrap" Cursor="Hand"/></StackPanel>
-     </DockPanel>
-     <UniformGrid Name="Services" Columns="1" Margin="0,8,0,6"/>
-     <TextBlock Name="TestInfo" Style="{StaticResource Small}" Text="Для сайтов измеряется время ответа HTTPS, для Telegram отдельно проверяются сайт, локальный SOCKS5 127.0.0.1:17808 и маршрут приложения. Пинг матча измеряется в игре."/>
-    </StackPanel>
-   </Border>
-  </ScrollViewer>
-  <Grid Grid.Row="2" Margin="3,10,3,0" MinHeight="24">
-   <ProgressBar Name="Progress" Height="2" VerticalAlignment="Top" IsIndeterminate="True" Foreground="#6AE7C2" Visibility="Collapsed" Background="#26353A" BorderThickness="0"/>
-   <TextBlock Name="Notice" VerticalAlignment="Center" TextWrapping="Wrap" FontSize="13" Foreground="#A1ADBF" Margin="0,4,0,2" Text="Ctrl+N   Добавить подписку       Ctrl+F   Найти сервер"/>
+   <ScrollViewer Grid.Row="1" Name="NetworkPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
+     <StackPanel>
+      <Border Style="{StaticResource Card}"><StackPanel>
+       <TextBlock Text="Запуск" Style="{StaticResource Caption}"/>
+       <DockPanel Margin="0,14,0,0"><CheckBox DockPanel.Dock="Right" Name="Startup" AutomationProperties.Name="Запускать при входе в Windows"/><StackPanel Margin="0,0,12,0"><TextBlock Text="Запускать при входе в Windows" FontWeight="SemiBold" TextWrapping="Wrap"/><TextBlock  Style="{StaticResource Small}" Text="Windows запросит права администратора."/></StackPanel></DockPanel>
+       <DockPanel Margin="0,14,0,0"><CheckBox DockPanel.Dock="Right" Name="LinkHapp" AutomationProperties.Name="Восстанавливать подключение"/><StackPanel Margin="0,0,12,0"><TextBlock Text="Восстанавливать подключение" FontWeight="SemiBold" TextWrapping="Wrap"/><TextBlock Name="HappStatus" Style="{StaticResource Small}" Text=""/></StackPanel></DockPanel>
+       <DockPanel Margin="0,14,0,0"><CheckBox DockPanel.Dock="Right" Name="WithZap" AutomationProperties.Name="Запускать Zapret вместе с сервером"/><StackPanel Margin="0,0,12,0"><TextBlock Text="Запускать Zapret вместе с сервером" FontWeight="SemiBold" TextWrapping="Wrap"/><TextBlock  Style="{StaticResource Small}" Text="Можно включить или остановить отдельно."/></StackPanel></DockPanel>
+       <DockPanel Margin="0,14,0,0"><CheckBox DockPanel.Dock="Right" Name="SnowToggle" AutomationProperties.Name="Новогодний снег на фоне"/><StackPanel Margin="0,0,12,0"><TextBlock Text="Новогодний снег" FontWeight="SemiBold" TextWrapping="Wrap"/><TextBlock  Style="{StaticResource Small}" Text="Плавный снегопад на фоне окна. В трее не тратит ресурсы."/></StackPanel></DockPanel>
+      </StackPanel></Border>
+      <Border Style="{StaticResource Card}" Margin="0,14,0,0"><StackPanel>
+       <TextBlock Text="Маршруты" Style="{StaticResource Caption}"/>
+       <TextBlock Margin="0,14,0,0" TextWrapping="Wrap" Text="Сервер DC" FontWeight="SemiBold"/><TextBlock Style="{StaticResource Small}" Text="Telegram, ChatGPT, Codex и Dead by Daylight (включая Easy Anti-Cheat). Для игры нужен сервер с поддержкой UDP."/>
+       <TextBlock Margin="0,14,0,0" Text="Остальные приложения" FontWeight="SemiBold"/><TextBlock Style="{StaticResource Small}" Text="Напрямую. Окна YouTube и Pornhub используют прокси."/>
+       <TextBlock Name="HappPath" Margin="0,10,0,0" FontSize="12" Foreground="{StaticResource Hint}" TextTrimming="CharacterEllipsis"/>
+       <UniformGrid Columns="2" Margin="0,8,0,0"><Button Name="HappFind" Margin="0,0,4,0" Content="Найти Happ" ToolTip="Найти запущенный Happ"/><Button Name="HappBrowse" Margin="4,0,0,0" Content="Указать путь…"/></UniformGrid>
+       <Button Name="HappOpen" Margin="0,8,0,0" Content="Открыть Happ"/>
+      </StackPanel></Border>
+     </StackPanel>
+     <StackPanel Grid.Column="2">
+      <Border Style="{StaticResource Card}"><StackPanel>
+       <DockPanel><Button DockPanel.Dock="Right" Name="Run" Foreground="#1A1708"/><TextBlock Text="Zapret" Style="{StaticResource Caption}" VerticalAlignment="Center"/></DockPanel>
+       <TextBlock Name="RunInfo" Style="{StaticResource Small}" Margin="0,9,0,0"/>
+       <DockPanel Margin="0,14,0,0"><CheckBox DockPanel.Dock="Right" Name="Learn" AutomationProperties.Name="Определять блокировки"/><StackPanel Margin="0,0,12,0"><TextBlock Text="Определять блокировки" FontWeight="SemiBold" TextWrapping="Wrap"/><TextBlock  Style="{StaticResource Small}" Text="Добавлять домен при трёх признаках блокировки за минуту."/></StackPanel></DockPanel>
+       <DockPanel Margin="0,14,0,0"><CheckBox DockPanel.Dock="Right" Name="Alternate" AutomationProperties.Name="Запасной режим ALT2"/><StackPanel Margin="0,0,12,0"><TextBlock Text="Запасной режим ALT2" FontWeight="SemiBold" TextWrapping="Wrap"/><TextBlock  Style="{StaticResource Small}" Text="Для YouTube и Telegram Web. После смены режима перезапусти Zapret."/></StackPanel></DockPanel>
+      </StackPanel></Border>
+      <Border Style="{StaticResource Card}" Margin="0,14,0,0"><StackPanel>
+       <TextBlock Text="Списки сайтов" Style="{StaticResource Caption}"/><TextBlock Style="{StaticResource Small}" Margin="0,8,0,6" Text="Действуют только в Zapret. Откроются в Блокноте."/>
+       <Button Name="Bypass" Margin="0,9,0,0" Content="Всегда обходить"/><Button Name="Direct" Margin="0,8,0,0" Content="Исключения"/><Button Name="Learned" Margin="0,8,0,0" Content="Автосписок"/>
+      </StackPanel></Border>
+     </StackPanel>
+    </Grid>
+   </ScrollViewer>
+   <ScrollViewer Grid.Row="1" Name="TestsPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <Grid VerticalAlignment="Top">
+     <Border Style="{StaticResource Card}" VerticalAlignment="Top" Padding="22,14">
+      <StackPanel>
+       <DockPanel><Button Name="Test" Style="{StaticResource Primary}" DockPanel.Dock="Right" Content="Проверить" MinWidth="130" VerticalAlignment="Center"/>
+        <StackPanel Margin="0,0,10,0"><TextBlock Text="Доступность сервисов" Style="{StaticResource Caption}"/>
+         <TextBlock Name="RouteInfo" Style="{StaticResource Small}"/>
+         <TextBlock Name="TunDiagInfo" Visibility="Collapsed" Foreground="#FFC18E" FontSize="12" Margin="0,3,0,0" TextWrapping="Wrap" Cursor="Hand"/></StackPanel>
+       </DockPanel>
+       <UniformGrid Name="Services" Columns="1" Margin="0,8,0,6"/>
+       <TextBlock Name="TestInfo" Style="{StaticResource Small}" Text="Для сайтов измеряется время ответа HTTPS, для Telegram отдельно проверяются сайт, локальный SOCKS5 127.0.0.1:17808 и маршрут приложения. Пинг матча измеряется в игре."/>
+      </StackPanel>
+     </Border>
+     <Path VerticalAlignment="Top" Height="7" Stretch="Fill" Margin="20,-1,20,0" IsHitTestVisible="False" Data="M 0,4 Q 90,0 180,3 T 360,2 T 540,3.5 T 720,4 Q 600,7 450,5.5 T 220,6.5 T 0,4 Z">
+      <Path.Fill><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#F4F8FF" Offset="0"/><GradientStop Color="#A8BED6" Offset="1"/></LinearGradientBrush></Path.Fill>
+     </Path>
+    </Grid>
+   </ScrollViewer>
+   <Grid Grid.Row="2" Margin="3,10,3,0" MinHeight="24">
+    <ProgressBar Name="Progress" Height="2" VerticalAlignment="Top" IsIndeterminate="True" Foreground="#E4CE3B" Visibility="Collapsed" Background="#2C2919" BorderThickness="0"/>
+    <TextBlock Name="Notice" VerticalAlignment="Center" TextWrapping="Wrap" FontSize="13" Foreground="#A1ADBF" Margin="0,4,0,2" Text="Ctrl+N   Добавить подписку       Ctrl+F   Найти сервер"/>
+   </Grid>
   </Grid>
  </Grid>
 </Window>
