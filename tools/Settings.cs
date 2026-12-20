@@ -40,10 +40,28 @@ sealed partial class DCSettings {
     const string ShortcutName = "DC Zapret.lnk";
     const string Marker = "--comment=DC-Selective-v1";
     const string StartupArg = "--startup";
-    const int GameIndex=4,EacIndex=5;
+    const int YouTubeIndex=0,DiscordIndex=1,TgWebIndex=2,TgSocksIndex=3,TgRouteIndex=4,ChatGptIndex=5,GameIndex=6,EacIndex=7;
     const string EacBackup="https://download-alt.easyanticheat.net/";
-    static readonly string[] Names = { "YouTube", "Discord", "Telegram Web · сайт", "ChatGPT", "Dead by Daylight", "Easy Anti-Cheat" };
-    static readonly string[] Addresses = { "https://www.youtube.com/generate_204", "https://discord.com/api/v10/gateway", "https://web.telegram.org/", "https://chatgpt.com/", "https://steam.live.bhvrdbd.com/", "https://download.eac-cdn.com/" };
+    static readonly string[] Names = {
+        "YouTube",
+        "Discord",
+        "Telegram Web · сайт",
+        "Telegram · локальный SOCKS5",
+        "Telegram Desktop · маршрут",
+        "ChatGPT",
+        "Dead by Daylight",
+        "Easy Anti-Cheat"
+    };
+    static readonly string[] Addresses = {
+        "https://www.youtube.com/generate_204",
+        "https://discord.com/api/v10/gateway",
+        "https://web.telegram.org/",
+        "",
+        "",
+        "https://chatgpt.com/",
+        "https://steam.live.bhvrdbd.com/",
+        "https://download.eac-cdn.com/"
+    };
     Window window;
     DispatcherTimer timer = new DispatcherTimer();
     TextBlock[] responses = new TextBlock[Names.Length];
@@ -187,18 +205,70 @@ sealed partial class DCSettings {
         try { return String.Join(",",procs.Select(p=>p.Id).OrderBy(n=>n)); }
         finally { foreach(var proc in procs) proc.Dispose(); }
     }
+    sealed class RouteStatus {
+        public string Label, Details;
+        public bool Ready;
+    }
+    RouteStatus TelegramAppRoute(bool happTun) {
+        if(IsUp("dc-tun")) return new RouteStatus{
+            Ready=true,Label="TUN DC  ·  Telegram.exe",
+            Details="Telegram.exe идёт через адаптер dc-tun → 127.0.0.1:17808.\nОбычный браузер и остальные приложения работают напрямую.\nДоставка сообщений и звонков проверяется в самом клиенте."
+        };
+        if(IsUp("dc-tun-v4")) return new RouteStatus{
+            Ready=true,Label="TUN IPv4  ·  IPv6 напрямую",
+            Details="IPv4-трафик Telegram.exe идёт через dc-tun-v4 → 127.0.0.1:17808.\nIPv6 может идти напрямую.\nДоставка сообщений проверяется в Telegram Desktop."
+        };
+        if(active!=null&&tunnel==null) return new RouteStatus{
+            Ready=false,Label="Только прокси  ·  нужен SOCKS5",
+            Details="TUN выключен. HTTP 200 от Telegram Web не подключает Telegram Desktop.\nНажми «Подключить Telegram» и подтверди SOCKS5 127.0.0.1:17808 в клиенте.\nПосле отключения DC выключи прокси в настройках Telegram."
+        };
+        if(happTun) return new RouteStatus{
+            Ready=SplitSelected(),Label=SplitSelected()?"Через Happ (выборочно)":"Через Happ (проверь список)",
+            Details="Активен туннель Happ. Маршрут Telegram.exe задаётся в настройках Happ."
+        };
+        bool zap=ProcessCount()>0;
+        return new RouteStatus{
+            Ready=false,Label=zap?"Напрямую  ·  Zapret":"Напрямую",
+            Details="Туннель DC выключен. Telegram Desktop идёт напрямую"+(zap?" (с фильтром Zapret)":"")+".\nЕсли ранее включал SOCKS5 127.0.0.1:17808 в Telegram — выключи его в настройках клиента."
+        };
+    }
+    void RefreshTunFailureUi() {
+        var box=Get<TextBlock>("TunDiagInfo");
+        if(box==null) return;
+        if(lastTunFailure==null) {
+            box.Visibility=Visibility.Collapsed;
+            box.Text="";
+            box.ToolTip=null;
+        } else {
+            box.Visibility=Visibility.Visible;
+            box.Text="Последний сбой TUN: "+lastTunFailure.ShortSummary()+(lastTunFailure.ProxyFallback?"  ·  Режим: Только прокси":"")+"  (нажми, чтобы скопировать)";
+            box.ToolTip=lastTunFailure.FullSummary();
+        }
+    }
+    void CopyTunFailure() {
+        if(lastTunFailure==null) return;
+        try {
+            string text=lastTunFailure.FullSummary();
+            if(text.Contains("://")) return;
+            Clipboard.SetText(text);
+            Notice("Код и этап последнего сбоя TUN скопированы. Ссылка подписки не включена.");
+        } catch { Notice("Не удалось скопировать диагностику TUN."); }
+    }
     void RefreshNetwork() {
         string state="Статус подключения неизвестен", links="";
-        bool tunnel=false;
+        bool tunnelUp=false;
         try {
             var up=NetworkInterface.GetAllNetworkInterfaces().Where(n=>n.OperationalStatus==OperationalStatus.Up).ToArray();
             links=String.Join(",",up.Select(n=>n.Id).OrderBy(id=>id));
-            tunnel=up.Any(n=>String.Equals(n.Name,"happ-tun",StringComparison.OrdinalIgnoreCase));
-            state=up.Any(n=>n.Name=="dc-tun-v4")?"TUN DC · только IPv4":up.Any(n=>n.Name=="dc-tun")?"Туннель DC включён":tunnel ? "Туннель Happ включён" : "Туннель выключен";
+            tunnelUp=up.Any(n=>String.Equals(n.Name,"happ-tun",StringComparison.OrdinalIgnoreCase));
+            state=up.Any(n=>n.Name=="dc-tun-v4")?"TUN DC · только IPv4":
+                  up.Any(n=>n.Name=="dc-tun")?"Туннель DC включён":
+                  active!=null&&tunnel==null?"Только прокси DC (127.0.0.1:17808 / 17809)":
+                  tunnelUp ? "Туннель Happ включён" : "Туннель выключен";
         } catch(NetworkInformationException) {}
-        RefreshHapp(tunnel);RefreshServers(tunnel);
+        RefreshHapp(tunnelUp);RefreshServers(tunnelUp);RefreshTunFailureUi();
         var winws=ProcessKey("winws")+" "+ProcessKey("winws2");
-        string key=links+"|"+state+"|"+ProcessKey("xray")+"|"+ProcessKey("sing-box")+"|"+winws+"|"+LocalListener()+"|"+LocalPort;
+        string key=links+"|"+state+"|"+ProcessKey("xray")+"|"+ProcessKey("sing-box")+"|"+winws+"|"+LocalListener()+"|"+LocalPort+"|"+(active!=null&&tunnel==null);
         if(key==lastNetwork) return;
         Get<TextBlock>("RouteInfo").Text=state+"   ·   "+(winws.Trim().Length>0 ? "Zapret работает" : "Zapret выключен");
         if(lastNetwork!=null) {
@@ -304,7 +374,7 @@ sealed partial class DCSettings {
         if(results.Take(3).Any(Retryable) && results[3]=="HTTP 403") return "Повтори тест с профилем ALT2. ChatGPT вернул отказ 403 отдельно от Zapret.";
         if(results[3]=="HTTP 403") return "ChatGPT отклонил запрос. Профиль Zapret не меняет IP и исключает ChatGPT.";
         if(Retryable(results[0]) || Retryable(results[2])) return "При повторных тайм-аутах смени профиль YouTube и Telegram и перезапусти Zapret.";
-        if(results.Take(GameIndex).All(s=>s.StartsWith("2"))) return "Сайты ответили. Для Dead by Daylight показано время установки TLS-соединения. Пинг матча измеряется в игре.";
+        if(results.All(s=>s.StartsWith("2"))) return "Сайты ответили. HTTP 200 Telegram Web не проверяет доставку в клиенте; пинг матча измеряется в игре.";
         return "Показаны ответы сайтов. Подробности — при наведении на результат.";
     }
     async Task ProbeOne(int index,int version,string proxy) {
@@ -315,6 +385,22 @@ sealed partial class DCSettings {
             responses[index].Text=sample.Label;
             responses[index].ToolTip=sample.Details;
             responses[index].Foreground=Paint(sample.AllReached?"#55E2BD":"#FFC18E");
+            return;
+        }
+        if(index==TgSocksIndex){
+            var socks=await Task.Run(()=>ProbeDcSocks5(true,System.Threading.CancellationToken.None));
+            if(version!=networkVersion)return;
+            responses[index].Text=socks.Label;
+            responses[index].ToolTip=socks.Details;
+            responses[index].Foreground=Paint(socks.UpstreamOk?"#55E2BD":"#FFC18E");
+            return;
+        }
+        if(index==TgRouteIndex){
+            var route=TelegramAppRoute(IsUp("happ-tun"));
+            if(version!=networkVersion)return;
+            responses[index].Text=route.Label;
+            responses[index].ToolTip=route.Details;
+            responses[index].Foreground=Paint(route.Ready?"#55E2BD":"#FFC18E");
             return;
         }
         string result;
@@ -332,7 +418,8 @@ sealed partial class DCSettings {
         } catch {result="Ошибка";}
         if(version!=networkVersion) return;
         responses[index].Text=result;
-        responses[index].ToolTip=(proxy==null?"Системный маршрут":proxy==PanelProxy?"Прокси DC":"Прокси Happ")+"\n"+Addresses[index]+(index==EacIndex?"\n"+EacBackup:"")+"\n"+(first==null ? "Ответ: "+result : "Первая попытка: "+first+"\nПовтор: "+result);
+        string extra=index==TgWebIndex?"\nТолько сайт Telegram Web. HTTP 200 не подтверждает доставку сообщений в Telegram Desktop.":"";
+        responses[index].ToolTip=(proxy==null?"Системный маршрут":proxy==PanelProxy?"Прокси DC (HTTP 17809)":"Прокси Happ")+"\n"+Addresses[index]+(index==EacIndex?"\n"+EacBackup:"")+"\n"+(first==null ? "Ответ: "+result : "Первая попытка: "+first+"\nПовтор: "+result)+extra;
         responses[index].Foreground=Paint(result.StartsWith(index==EacIndex?"200 ":"2") ? "#55E2BD" : "#FFC18E");
     }
     async void OnTest(object sender, RoutedEventArgs args) {
@@ -343,20 +430,32 @@ sealed partial class DCSettings {
             int version=networkVersion;
             string proxy=await Task.Run(()=>VerifiedProxy());
             if(version!=networkVersion) return;
-            Get<TextBlock>("RouteInfo").Text=active!=null&&tunnel==null?"Только прокси. Telegram Web проверяет сайт. Для клиента нажми «Подключить Telegram».":proxy!=null?"Discord — напрямую. Остальные сайты — через прокси. Для игры сравниваем оба маршрута.":"Все проверки через системный маршрут. Прокси недоступен.";
+            Get<TextBlock>("RouteInfo").Text=active!=null&&tunnel==null
+                ?"Только прокси (HTTP 17809 / SOCKS5 17808). Telegram Web проверяет сайт; SOCKS5 и маршрут клиента показаны отдельно."
+                :proxy!=null?"Discord и EAC — напрямую. Сайты — через прокси. Для Telegram разделены сайт, SOCKS5 и маршрут приложения."
+                :"Все проверки через системный маршрут. Локальный прокси DC/Happ не активен.";
             foreach(var t in responses) {t.Text="Запрос…";t.Foreground=Paint("#ABB7C9");t.ToolTip=null;}
             Get<TextBlock>("TestInfo").Text="При тайм-ауте запрос повторится один раз.";
-            await Task.WhenAll(Enumerable.Range(0,responses.Length).Select(i=>ProbeOne(i,version,i==1||i==EacIndex?null:proxy)));
+            await Task.WhenAll(Enumerable.Range(0,responses.Length).Select(i=>ProbeOne(i,version,i==DiscordIndex||i==EacIndex?null:proxy)));
             RefreshNetwork();
             if(version==networkVersion) {
                 var results=responses.Select(t=>t.Text).ToArray();
-                string hint=Advice(results.Take(GameIndex).ToArray());
-                if(proxy!=null && new[]{0,2,3}.Any(i=>!results[i].StartsWith("2")))
-                    hint="Проверь сервер. Веб-тест не проверяет вход и звонки в приложениях.";
-                else if(results.Take(GameIndex).All(s=>s.StartsWith("2"))&&gameProblem)
+                var web=new[]{results[YouTubeIndex],results[DiscordIndex],results[TgWebIndex],results[ChatGptIndex]};
+                string hint=Advice(web);
+                if(active!=null&&tunnel==null) {
+                    string failNote=lastTunFailure!=null?" ("+lastTunFailure.CompactLabel()+")":"";
+                    hint=results[TgSocksIndex].StartsWith("Работает")
+                        ?"TUN выключен"+failNote+". SOCKS5 127.0.0.1:17808 отвечает — подтверди его в Telegram Desktop. HTTP 200 сайта не проверяет доставку."
+                        :"TUN выключен"+failNote+". Проверь статус локального SOCKS5 127.0.0.1:17808 и настройки Telegram Desktop.";
+                } else if(proxy!=null && new[]{YouTubeIndex,TgWebIndex,ChatGptIndex}.Any(i=>!results[i].StartsWith("2"))) {
+                    hint="Проверь сервер. Веб-тест не проверяет доставку сообщений и звонки в приложениях.";
+                } else if(results[TgWebIndex].StartsWith("2") && active!=null && !results[TgSocksIndex].StartsWith("Работает")) {
+                    hint="Сайт Telegram Web ответил, но локальный SOCKS5 127.0.0.1:17808 не прошёл проверку. Наведи на строку SOCKS5.";
+                } else if(web.All(s=>s.StartsWith("2"))&&gameProblem) {
                     hint="Не все проверки Dead by Daylight прошли. Наведи курсор на результат для подробностей.";
-                if(active!=null&&tunnel==null)hint="TUN выключен. Для Telegram Desktop подтверди SOCKS5 в приложении.";
-                else if(!results[EacIndex].StartsWith("200 "))hint="Проверь доступ к серверам Easy Anti-Cheat. Подробности при наведении.";
+                } else if(!results[EacIndex].StartsWith("200 ")) {
+                    hint="Проверь доступ к серверам Easy Anti-Cheat. Подробности при наведении.";
+                }
                 Get<TextBlock>("TestInfo").Text=DateTime.Now.ToString("HH:mm:ss")+"   ·   "+hint;
             }
         } catch(Exception e) {Get<TextBlock>("TestInfo").Text=e.Message;}
@@ -426,14 +525,20 @@ sealed partial class DCSettings {
         Get<Button>("Folder").Click+=delegate {
             try {Process.Start(new ProcessStartInfo(Root){UseShellExecute=true});} catch(Exception e){Notice(e.Message);}
         };
+        Get<TextBlock>("TunDiagInfo").MouseLeftButtonUp+=delegate { CopyTunFailure(); };
         for(int i=0;i<responses.Length;i++) {
-            var tile=new Border {CornerRadius=new CornerRadius(11),Background=Paint("#10141B"),Margin=new Thickness(0,4,0,4),Padding=new Thickness(17,6,17,6)};
+            var tile=new Border {CornerRadius=new CornerRadius(10),Background=Paint("#10141B"),Margin=new Thickness(0,2,0,2),Padding=new Thickness(15,4,15,4)};
             var panel=new DockPanel();
-            responses[i]=new TextBlock {Text="—",FontSize=14,VerticalAlignment=VerticalAlignment.Center,Foreground=Paint("#ABB7C9")};
+            responses[i]=new TextBlock {Text="—",FontSize=13,VerticalAlignment=VerticalAlignment.Center,Foreground=Paint("#ABB7C9")};
             DockPanel.SetDock(responses[i],Dock.Right);panel.Children.Add(responses[i]);
             var label=new StackPanel();
-            label.Children.Add(new TextBlock {Text=Names[i],FontSize=15,FontWeight=FontWeights.SemiBold});
-            label.Children.Add(new TextBlock {Text=i==GameIndex?"Steam  ·  TLS до сервиса игры":new Uri(Addresses[i]).Host,FontSize=12,Margin=new Thickness(0,3,0,0),Foreground=Paint("#9DA9BA")});
+            label.Children.Add(new TextBlock {Text=Names[i],FontSize=13.5,FontWeight=FontWeights.SemiBold});
+            string sub=i==GameIndex?"Steam  ·  TLS до сервиса игры":
+                i==TgWebIndex?"web.telegram.org  ·  сайт (не проверяет доставку в клиенте)":
+                i==TgSocksIndex?"127.0.0.1:17808  ·  loopback-прокси DC":
+                i==TgRouteIndex?"Telegram.exe  ·  маршрут приложения":
+                new Uri(Addresses[i]).Host;
+            label.Children.Add(new TextBlock {Text=sub,FontSize=11,Margin=new Thickness(0,1,0,0),Foreground=Paint("#9DA9BA")});
             panel.Children.Add(label);tile.Child=panel;
             Get<UniformGrid>("Services").Children.Add(tile);
         }
@@ -520,31 +625,62 @@ sealed partial class DCSettings {
         ui.Get<Button>("SortDelay").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         ui.MeasureFeed((n,l,t)=>{ui.sweep.Cancel();return Task.FromResult("204 · 1 мс");}).GetAwaiter().GetResult();
         if(feed.Nodes.Any(n=>DelayOf(n)<100)||ui.changing)throw new Exception("Cancel");
-        feed.Nodes.ForEach(n=>n.LastProbe=null);
-        feed.Nodes[0].Tcp="TCP 42 мс";
-        feed.Nodes[0].LastProbe="98 мс";
-        feed.Nodes[1].LastProbe="116 мс";
-        feed.Nodes[2].LastProbe="Ошибка";
+        feed.Nodes.ForEach(n=>{n.LastProbe=null;n.ServiceMs=-1;n.CoreMs=-1;n.DnsMs=-1;n.TcpMs=-1;});
+        feed.Nodes[0].DnsMs=12;feed.Nodes[0].TcpMs=42;feed.Nodes[0].CoreMs=180;feed.Nodes[0].ServiceMs=98;feed.Nodes[0].ProbeTarget="YouTube";
+        feed.Nodes[0].Tcp="TCP 42 мс";feed.Nodes[0].LastProbe="98 мс";feed.Nodes[0].UpdateProbeHint();
+        feed.Nodes[1].DnsMs=16;feed.Nodes[1].TcpMs=51;feed.Nodes[1].CoreMs=190;feed.Nodes[1].ServiceMs=116;feed.Nodes[1].ProbeTarget="YouTube";
+        feed.Nodes[1].Tcp="TCP 51 мс";feed.Nodes[1].LastProbe="116 мс";feed.Nodes[1].UpdateProbeHint();
+        feed.Nodes[2].LastProbe="Ошибка";feed.Nodes[2].UpdateProbeHint();
+        feed.Nodes[5].DnsMs=18;feed.Nodes[5].Tcp="UDP";feed.Nodes[5].UpdateProbeHint();
         ui.changing=true;ui.sweep=new System.Threading.CancellationTokenSource();ui.UpdateButtons();
+        // Verify selection remains usable during mass sweep
+        ui.Get<ListBox>("NodeList").SelectedItem=feed.Nodes[0];
+        if(ui.Selected!=feed.Nodes[0]||!ui.Get<ListBox>("NodeList").IsHitTestVisible)throw new Exception("Selection during sweep");
+        ui.Get<ListBox>("NodeList").SelectedItem=feed.Nodes[1];
         ui.Preview(Path.Combine(Root,"work","ping.png"),764,538);
-        ui.active=feed.Nodes[0];ui.changing=false;
-        ui.Get<TextBlock>("EngineState").Text="Только прокси";
-        ui.Get<TextBlock>("EngineHint").Visibility=Visibility.Collapsed;
-        ui.Get<Button>("TelegramProxy").Visibility=Visibility.Visible;
-        ui.UpdateButtons();
+        // Verify dark background of NodeList in rendered ping.png (no white/light-gray disabled flash)
+        using(var bmp=new System.Drawing.Bitmap(Path.Combine(Root,"work","ping.png"))){
+            var c=bmp.GetPixel(460,410);
+            if(c.R>65||c.G>75||c.B>85)throw new Exception("NodeList background not dark: "+c);
+        }
+        // Verify TUN failure code+stage persist in UI even after switching to proxy-only and after Notice() changes
+        ui.sweep.Dispose();ui.sweep=null;ui.changing=false;
+        ui.active=feed.Nodes[0];ui.tunnel=null;
+        ui.RecordTunFailure(Failure(8,"dc-tun"),Failure(7,"dc-tun-v4"),true);
+        ui.ApplyServerState(false);
+        ui.Notice("Другое уведомление");
+        if(ui.lastTunFailure==null)throw new Exception("TUN failure lost");
+        if(ui.Get<TextBlock>("EngineHint").Visibility!=Visibility.Visible||!ui.Get<TextBlock>("EngineHint").Text.Contains("TUN 8"))
+            throw new Exception("TUN failure not shown on main card: "+ui.Get<TextBlock>("EngineHint").Text);
+        if(ui.Get<TextBlock>("TunDiagInfo").Visibility!=Visibility.Visible||!ui.Get<TextBlock>("TunDiagInfo").Text.Contains("TUN 8")||!ui.Get<TextBlock>("TunDiagInfo").Text.Contains("TUN 7"))
+            throw new Exception("TUN failure not shown on diagnostics tab");
+        // Verify Telegram Desktop route is clearly separated from Web 200 in proxy-only mode
+        var tgRoute=ui.TelegramAppRoute(false);
+        if(tgRoute.Ready||!tgRoute.Label.Contains("SOCKS5"))throw new Exception("Telegram route proxy-only: "+tgRoute.Label);
+        // Verify OpenTelegramProxy does NOT swallow dead-proxy error into manual setup instructions
+        string tgDead=ui.OpenTelegramProxy(u=>true);
+        if(!tgDead.Contains("недоступен"))throw new Exception("Dead proxy swallowed: "+tgDead);
+        // Verify disconnect reminders for proxy-only mode
+        if(!ui.DisconnectPrompt(true,true).Contains("127.0.0.1:17808")||!ui.DisconnectNotice(true).Contains("127.0.0.1:17808"))
+            throw new Exception("Missing Telegram SOCKS5 disconnect reminder");
         ui.Preview(Path.Combine(Root,"work","telegram.png"),764,538);
-        ui.active=null;ui.Refresh();
-        ui.sweep.Dispose();ui.sweep=null;ui.changing=false;ui.UpdateButtons();
+        ui.ShowTab(false,true);
+        ui.responses[TgWebIndex].Text="200  ·  142 мс";ui.responses[TgWebIndex].Foreground=Paint("#55E2BD");
+        ui.responses[TgSocksIndex].Text="Работает  ·  89 мс";ui.responses[TgSocksIndex].Foreground=Paint("#55E2BD");
+        ui.responses[TgRouteIndex].Text=tgRoute.Label;ui.responses[TgRouteIndex].Foreground=Paint("#FFC18E");
+        ui.Preview(Path.Combine(Root,"work","diagnostics.png"));
+        ui.ShowTab(true);
+        ui.active=null;ui.lastTunFailure=null;ui.RefreshTunFailureUi();ui.Refresh();
+        if(ui.Get<TextBlock>("TunDiagInfo").Visibility!=Visibility.Collapsed)throw new Exception("TunDiagInfo did not clear");
         ui.Preview(Path.Combine(Root,"work","settings.png"));
         ui.Preview(Path.Combine(Root,"work","small-list.png"),764,538);
         var renewed=Fetch(String.Join("\r\n",Fixtures()));
         renewed.Source=feed.Source;
         ui.StoreFeed(renewed);
-        if(ui.db.Feeds.Count!=1 || ui.Preferred==null || ui.Preferred.Name!="Frankfurt"||ui.Preferred.LastProbe!="116 мс")throw new Exception("Renewal");
+        if(ui.db.Feeds.Count!=1 || ui.Preferred==null || ui.Preferred.Name!="Frankfurt"||ui.Preferred.LastProbe!="116 мс"||ui.Preferred.CoreMs!=190)throw new Exception("Renewal");
         ui.ShowTab(false);
         ui.Preview(Path.Combine(Root,"work","network.png"));
-        ui.ShowTab(false,true);
-        ui.Preview(Path.Combine(Root,"work","diagnostics.png"));
+        Console.WriteLine("OK: TUN failure persistence, Telegram split status, dark list, and UI tabs");
         File.Delete(StoreFile);
         ui.ShowTab(true);
         ui.ShowImport(true);
@@ -558,6 +694,11 @@ sealed partial class DCSettings {
     [STAThread] static int Main(string[] args) {
         try {
             ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
+            ServicePointManager.DefaultConnectionLimit=32;
+            int minW,minIO;
+            System.Threading.ThreadPool.GetMinThreads(out minW,out minIO);
+            if(minW<16)System.Threading.ThreadPool.SetMinThreads(16,minIO);
+            EnsureStdinNoBom();
 #if TEST
             if(args.Length==1 && args[0]=="--servers") {CheckServers();return 0;}
             if(args.Length==2 && args[0]=="--check-dns"){CheckDns();ProbeBackup(args[1]);return 0;}
@@ -566,7 +707,12 @@ sealed partial class DCSettings {
                 var proxy=VerifiedProxy();
                 Console.WriteLine("Proxy: "+proxy+" Split selection: "+SplitSelected());
                 if(proxy!=null) Console.WriteLine("YouTube: "+VideoInfo(proxy).Arguments);
-                foreach(string result in Enumerable.Range(0,Names.Length).AsParallel().AsOrdered().Select(i=>Names[i]+" "+(i==GameIndex?CheckGame(proxy).GetAwaiter().GetResult().Label:ProbeOnce(i,i==1||i==EacIndex?null:proxy))))Console.WriteLine(result);
+                var helper=new DCSettings();
+                foreach(string result in Enumerable.Range(0,Names.Length).AsParallel().AsOrdered().Select(i=>Names[i]+" "+(
+                    i==GameIndex?CheckGame(proxy).GetAwaiter().GetResult().Label:
+                    i==TgSocksIndex?ProbeDcSocks5(true,System.Threading.CancellationToken.None).Label:
+                    i==TgRouteIndex?helper.TelegramAppRoute(IsUp("happ-tun")).Label:
+                    ProbeOnce(i,i==DiscordIndex||i==EacIndex?null:proxy))))Console.WriteLine(result);
                 return 0;
             }
             SelfTest();
@@ -574,7 +720,7 @@ sealed partial class DCSettings {
             return 0;
 #else
             if(args.Length==3 && (args[0]=="--tun"||args[0]=="--tun4")){
-                try{return RunTunnel(args[1],args[2],args[0]=="--tun4");}catch{return 3;}
+                try{return RunTunnel(args[1],args[2],args[0]=="--tun4");}catch{return 18;}
             }
             if(args.Length==1 && args[0]=="--stop")return StopOwned();
             if(args.Length>1 || (args.Length==1 && !new[]{"--start","--youtube",StartupArg}.Contains(args[0])))return 1;

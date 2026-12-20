@@ -101,13 +101,29 @@ sealed partial class DCSettings {
         if(ReadVault().Feeds[0].Nodes.Count!=inputs.Length)throw new Exception("Storage");
         File.Delete(StoreFile);
         Console.WriteLine("OK: DPAPI and invalid feeds");
-        if(Reason("Access is denied.")!=5||Reason("configure route")!=9||Reason("Wintun")!=8)throw new Exception("TUN diagnostics");
+        if(Reason("Access is denied.")!=5||Reason("Отказано в доступе.")!=5||
+           Reason("already exists")!=6||Reason("Объект уже существует.")!=6||
+           Reason("ipv6")!=7||Reason("Элемент не найден.")!=7||Reason("fdcb:8b0d:22ca::1")!=7||
+           Reason("Wintun")!=8||Reason("Error opening adapter")!=8||Reason("configure tun interface")!=8||
+           Reason("configure route")!=9||Reason("Failed to create FwPolicy Object")!=9)throw new Exception("TUN diagnostics");
+        if(ClassifySingOutput(new[]{"FATAL[0000] create adapter: Отказано в доступе","WARN[0000] close route failed"})!=5)
+            throw new Exception("TUN first fatal priority");
+        for(int code=0;code<=20;code++){
+            var err=Failure(code,"dc-tun");
+            if(String.IsNullOrEmpty(err.Stage)||!err.Message.Contains("TUN "+code))throw new Exception("TUN code "+code);
+        }
+        var tf=new TunFailure{PrimaryCode="TUN 8",PrimaryStage="создание адаптера Wintun",CompatCode="TUN 7",CompatStage="настройка IPv6",Message="TUN 7",Time="12:00:00",ProxyFallback=true};
+        if(!tf.FullSummary().Contains("TUN 8")||!tf.FullSummary().Contains("TUN 7")||tf.FullSummary().Contains("://"))throw new Exception("TUN failure summary");
+        Console.WriteLine("OK: TUN failure codes, EN/RU classification, first-error priority");
+        if(Console.InputEncoding.GetPreamble().Length!=0)throw new Exception("UTF-8 BOM preamble on stdin");
         CheckConfig(SingDC,TunConfig(true));CheckConfig(SingDC,TunConfig());Console.WriteLine("OK: selective TUN configuration");
         string args=VideoInfo(PanelProxy,true).Arguments;
         if(!args.Contains("--inprivate")||!args.Contains("pornhub.com/")||!args.Contains(PanelProxy)||args.Contains(EdgeDir)||
             !TunConfig().Contains("DeadByDaylight-Win64-Shipping.exe")||TunConfig().Contains("msedge.exe"))throw new Exception("App selection");
         Console.WriteLine("OK: isolated Edge launch parameters and DBD rule");
         EchoProxy();
+        TestSocks5Probe();
+        TestSingleVsMassLatency();
         TestChain();
     }
     // Only loopback sockets. Neither the real Windows routes nor VPN settings are touched.
@@ -196,6 +212,8 @@ sealed partial class DCSettings {
         Process child=null;
         try{
             child=StartNode(test,18941);
+            if(PortOwner(18941)!=child.Id||PortOwner(18940)!=child.Id)throw new Exception("Native PortOwner mismatch");
+            if(!IsLoopbackOnlyListener(18941)||!IsLoopbackOnlyListener(18940))throw new Exception("Non-loopback listener");
             var req=(HttpWebRequest)WebRequest.Create("http://dc-fixture.invalid:8080/");
             req.Timeout=5000;
             req.Proxy=new WebProxy("http://127.0.0.1:18941");
@@ -203,8 +221,120 @@ sealed partial class DCSettings {
                 if(sr.ReadToEnd()!="OK"||!task.Wait(2000))throw new Exception("Fixture");
             }
         }finally{EndOwned(child);listener.Stop();}
-        if(HasListener(18941)||HasListener(18940))throw new Exception("Child cleanup");
-        Console.WriteLine("OK: local proxy round trip and shutdown");
+        if(HasListener(18941)||HasListener(18940)||PortOwner(18941)!=0||PortOwner(18940)!=0)throw new Exception("Child cleanup");
+        using(var cts=new System.Threading.CancellationTokenSource()){
+            cts.Cancel();
+            bool canceled=false;
+            try{StartNode(test,18941,cts.Token);}
+            catch(OperationCanceledException){canceled=true;}
+            if(!canceled||HasListener(18941)||HasListener(18940))throw new Exception("Cancel cleanup");
+        }
+        Console.WriteLine("OK: loopback-only proxy, native PortOwner, cancellation and shutdown");
+    }
+    static void TestSocks5Probe(){
+        // 1. Closed port
+        var probeFree=new TcpListener(IPAddress.Loopback,0);probeFree.Start();
+        int freePort=((IPEndPoint)probeFree.LocalEndpoint).Port;
+        probeFree.Stop();
+        var closed=ProbeSocks5(freePort,null,0,false,true,System.Threading.CancellationToken.None);
+        if(closed.Listening||closed.HandshakeOk||closed.Label!="Не запущен")throw new Exception("SOCKS5 closed check: "+closed.Label);
+        // 2. Owned by non-DC process (test runner itself)
+        var foreign=new TcpListener(IPAddress.Loopback,0);foreign.Start();
+        try{
+            int fPort=((IPEndPoint)foreign.LocalEndpoint).Port;
+            var alien=ProbeSocks5(fPort,null,0,false,true,System.Threading.CancellationToken.None);
+            if(!alien.Listening||alien.OwnedByDc||alien.Label!="Занят другим процессом")throw new Exception("SOCKS5 foreign owner: "+alien.Label);
+        }finally{foreign.Stop();}
+        // 3. Real xray SOCKS5 handshake + upstream echo OK
+        var target=new TcpListener(IPAddress.Loopback,0);target.Start();
+        int dest=((IPEndPoint)target.LocalEndpoint).Port;
+        var acceptTask=Task.Run(delegate{
+            using(var c=target.AcceptTcpClient())using(var s=c.GetStream()){
+                s.ReadTimeout=3000;
+                int b=s.ReadByte();
+                if(b>=0)s.WriteByte((byte)b);
+            }
+        });
+        var okNode=new Node{Config=Json(new{protocol="freedom",settings=new{redirect="127.0.0.1:"+dest}})};
+        Process p1=null;
+        try{
+            p1=StartNode(okNode,18961);
+            var ok=ProbeSocks5(18960,"127.0.0.1",dest,false,true,System.Threading.CancellationToken.None);
+            if(!ok.Listening||!ok.OwnedByDc||!ok.HandshakeOk||!ok.UpstreamOk||!ok.Label.StartsWith("Работает"))
+                throw new Exception("SOCKS5 OK check failed: "+ok.Label+" / "+ok.Details);
+            acceptTask.Wait(2000);
+        }finally{EndOwned(p1);target.Stop();}
+        // 4. Real xray SOCKS5 handshake OK, upstream CONNECT refused (closed target port, defeats optimistic REP=0!)
+        var deadNode=new Node{Config=Json(new{protocol="freedom",settings=new{}})};
+        Process p2=null;
+        try{
+            p2=StartNode(deadNode,18963);
+            var upFail=ProbeSocks5(18962,"127.0.0.1",freePort,false,true,System.Threading.CancellationToken.None);
+            if(!upFail.Listening||!upFail.OwnedByDc||!upFail.HandshakeOk||upFail.UpstreamOk)
+                throw new Exception("SOCKS5 upstream fail check: "+upFail.Label+" / "+upFail.Details);
+        }finally{EndOwned(p2);}
+        Console.WriteLine("OK: SOCKS5 loopback verification (closed, foreign owner, upstream OK, optimistic-REP fail)");
+    }
+    static void TestSingleVsMassLatency(){
+        // Verify timing separation (DNS, TCP/UDP, Core, HTTPS) and single vs 6-lane load on identical loopback nodes.
+        var tcpNode=new Node{Name="Oslo",Protocol="vless",Host="test.example.org",Port=443,Sing=false};
+        tcpNode.DnsMs=15;tcpNode.TcpMs=42;tcpNode.CoreMs=180;tcpNode.ServiceMs=260;tcpNode.ProbeTarget="YouTube";tcpNode.UpdateProbeHint();
+        if(!tcpNode.ProbeHint.Contains("DNS: 15")||!tcpNode.ProbeHint.Contains("TCP до узла: 42")||
+           !tcpNode.ProbeHint.Contains("Запуск локального ядра: 180")||!tcpNode.ProbeHint.Contains("Ответ HTTPS (YouTube): 260")||
+           !tcpNode.ProbeHint.Contains("не равен игровому пингу"))throw new Exception("TCP probe hint breakdown");
+        var udpNode=new Node{Name="Helsinki",Protocol="hysteria2",Host="1.1.1.1",Port=443,Sing=true};
+        ProbeTcp(udpNode,System.Threading.CancellationToken.None).GetAwaiter().GetResult();
+        if(udpNode.Tcp!="UDP"||udpNode.TcpMs!=-1||udpNode.DnsMs!=0||!udpNode.ProbeHint.Contains("TCP не измеряется"))
+            throw new Exception("UDP/TUIC/Hy2 TCP skip failed");
+        var listener=new TcpListener(IPAddress.Loopback,0);listener.Start();
+        int dest=((IPEndPoint)listener.LocalEndpoint).Port;
+        bool running=true;
+        var serverThread=new System.Threading.Thread((System.Threading.ThreadStart)delegate{
+            while(running){
+                try{
+                    var peer=listener.AcceptTcpClient();
+                    new System.Threading.Thread((System.Threading.ThreadStart)delegate{
+                        using(peer)using(var stream=peer.GetStream()){
+                            stream.ReadTimeout=4500;
+                            var reader=new StreamReader(stream);
+                            while(!String.IsNullOrEmpty(reader.ReadLine())){}
+                            System.Threading.Thread.Sleep(35);
+                            byte[] res=Encoding.ASCII.GetBytes("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n");
+                            stream.Write(res,0,res.Length);
+                        }
+                    }){IsBackground=true}.Start();
+                }catch{break;}
+            }
+        }){IsBackground=true};
+        serverThread.Start();
+        var fixture=new Node{Config=Json(new{protocol="freedom",settings=new{redirect="127.0.0.1:"+dest}})};
+        Func<int,VerifiedEngines,long[]> runLocal=(port,ver)=>{
+            var swCore=Stopwatch.StartNew();
+            var proc=StartNode(fixture,port,System.Threading.CancellationToken.None,ver);
+            swCore.Stop();
+            try{
+                var swReq=Stopwatch.StartNew();
+                var req=(HttpWebRequest)WebRequest.Create("http://dc-fixture.invalid:8080/");
+                req.Proxy=new WebProxy("http://127.0.0.1:"+port);
+                req.KeepAlive=false;req.Timeout=5000;
+                using(var resp=(HttpWebResponse)req.GetResponse()){
+                    if((int)resp.StatusCode!=204)throw new Exception("Expected 204");
+                }
+                swReq.Stop();
+                return new[]{swCore.ElapsedMilliseconds,swReq.ElapsedMilliseconds};
+            }finally{EndOwned(proc);}
+        };
+        try{
+            using(var ver=VerifiedEngines.Open(true,false)){
+                var single=runLocal(19101,ver);
+                var tasks=Enumerable.Range(0,6).Select(i=>Task.Run(()=>runLocal(19111+i*10,ver))).ToArray();
+                Task.WaitAll(tasks);
+                long maxCore=tasks.Max(t=>t.Result[0]),maxReq=tasks.Max(t=>t.Result[1]);
+                if(maxReq>800)throw new Exception("Mass x6 inflated request latency: "+maxReq+" ms (single "+single[1]+" ms)");
+                Console.WriteLine("OK: single (core "+single[0]+" ms, req "+single[1]+" ms) vs mass x6 (maxCore "+maxCore+" ms, maxReq "+maxReq+" ms)");
+            }
+        }finally{running=false;listener.Stop();}
+        for(int i=0;i<6;i++)if(HasListener(19111+i*10)||HasListener(19110+i*10))throw new Exception("Mass port cleanup");
     }
 }
 #endif

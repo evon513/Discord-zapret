@@ -6,7 +6,7 @@ using System.Reflection;
 
 [assembly: AssemblyTitle("DC")]
 [assembly: AssemblyDescription("Выборочное подключение")]
-[assembly: AssemblyVersion("1.0.6.0")]
+[assembly: AssemblyVersion("1.0.7.0")]
 
 static class Entry {
     [STAThread] static int Main(){

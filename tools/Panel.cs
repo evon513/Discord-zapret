@@ -63,7 +63,20 @@ sealed partial class DCSettings {
         string action=hasConnection?"Отключить":node!=null?"Подключить":limit?"Загрузить серверы":"Добавить сервер";
         power.ToolTip=action;
         System.Windows.Automation.AutomationProperties.SetName(power,action);
-        if(!hasConnection)Get<TextBlock>("EngineHint").Text=node!=null?node.Name:limit?"Ожидание серверов":"Добавь сервер для подключения";
+        if(!hasConnection){
+            var hint=Get<TextBlock>("EngineHint");
+            if(lastTunFailure!=null){
+                hint.Text=lastTunFailure.CompactLabel();
+                hint.Foreground=Paint("#FFC18E");
+                hint.ToolTip=lastTunFailure.FullSummary()+"\nНажми, чтобы скопировать код сбоя.";
+                hint.Cursor=Cursors.Hand;
+            }else{
+                hint.Text=node!=null?node.Name:limit?"Ожидание серверов":"Добавь сервер для подключения";
+                hint.Foreground=Paint("#B4C3CF");
+                hint.ToolTip=null;
+                hint.Cursor=null;
+            }
+        }
         var list=Get<ListBox>("NodeList");
         list.IsHitTestVisible=!changing||sweep!=null;
         list.Focusable=!changing;
@@ -73,21 +86,40 @@ sealed partial class DCSettings {
     void RefreshServers(bool happ){
         if(db==null||changing)return;
         if(active!=null && (core==null||core.HasExited||(tunnel!=null&&tunnel.HasExited))){
+            bool wasProxyOnly=tunnel==null;
             DropDC();
+            telegramProxyOffered=false;
             ShowPanel();
-            Notice("Туннель DC остановлен. Проверь подключение и выбери сервер ещё раз.");
+            Notice(wasProxyOnly
+                ?"Локальный прокси DC остановлен. Если в Telegram включён SOCKS5 127.0.0.1:17808, переподключи DC или выключи прокси в Telegram."
+                :"Туннель DC остановлен. Проверь подключение и выбери сервер ещё раз.");
         }
+        ApplyServerState(happ);
+    }
+    void ApplyServerState(bool happ){
         bool proxyOnly=active!=null&&tunnel==null;
         Get<Button>("TelegramProxy").Visibility=proxyOnly?Visibility.Visible:Visibility.Collapsed;
-        Get<TextBlock>("EngineHint").Visibility=proxyOnly?Visibility.Collapsed:Visibility.Visible;
+        var hint=Get<TextBlock>("EngineHint");
+        hint.Visibility=Visibility.Visible;
         var state=Get<TextBlock>("EngineState");
         hasConnection=active!=null||happ||LocalListener();
         state.Text=proxyOnly?"Только прокси":active!=null&&IsUp("dc-tun-v4")?"TUN IPv4":active!=null||happ?"Подключено":hasConnection?"Прокси включён":"Отключено";
         var power=Get<Button>("Disconnect");
         power.Background=Paint(hasConnection?"#6AE7C2":"#31404B");
         power.Foreground=Paint(hasConnection?"#0D2A25":"#DCE7F4");
-        var hint=Get<TextBlock>("EngineHint");
-        if(hasConnection)hint.Text=active!=null?tunnel==null?"SOCKS5  ·  127.0.0.1:17808":"DC   ·   "+active.Name:"Через Happ";
+        if(hasConnection){
+            if(proxyOnly){
+                hint.Text=lastTunFailure!=null?(lastTunFailure.CompactLabel()+"  ·  :17808"):"SOCKS5  ·  127.0.0.1:17808";
+                hint.Foreground=Paint(lastTunFailure!=null?"#FFC18E":"#B4C3CF");
+                hint.ToolTip=lastTunFailure!=null?(lastTunFailure.FullSummary()+"\nНажми, чтобы скопировать код сбоя."):"HTTP 127.0.0.1:17809  ·  SOCKS5 127.0.0.1:17808";
+                hint.Cursor=lastTunFailure!=null?Cursors.Hand:null;
+            }else{
+                hint.Text=active!=null?"DC   ·   "+active.Name:"Через Happ";
+                hint.Foreground=Paint("#B4C3CF");
+                hint.ToolTip=null;
+                hint.Cursor=null;
+            }
+        }
         Get<System.Windows.Controls.Canvas>("Waves").Opacity=hasConnection?1:.32;
         Get<Button>("QuickZap").Content=ProcessCount()>0?"Остановить":"Запустить";
         UpdateButtons();
@@ -97,21 +129,54 @@ sealed partial class DCSettings {
         return Int32.TryParse((n.LastProbe??"").Split(' ')[0],out ms)?ms:Int32.MaxValue;
     }
     static async Task ProbeTcp(Node node,CancellationToken token){
-        if(node.Sing){node.Tcp="UDP";return;}
+        long prevDns=node.DnsMs,prevTcp=node.TcpMs;
+        string prevLabel=node.Tcp;
         try{
-            var timeout=Task.Delay(3200,token);
-            var dns=System.Net.Dns.GetHostAddressesAsync(node.Host);
-            if(await Task.WhenAny(dns,timeout)!=dns){ObserveFailure(dns);throw new TimeoutException();}
-            var ip=(await dns).Where(PublicAddress).OrderBy(a=>a.AddressFamily==System.Net.Sockets.AddressFamily.InterNetwork?0:1).First();
+            System.Net.IPAddress ip;
+            if(System.Net.IPAddress.TryParse(node.Host,out ip)){
+                if(!PublicAddress(ip))throw new FormatException();
+                node.DnsMs=0;
+            }else{
+                var dnsWatch=System.Diagnostics.Stopwatch.StartNew();
+                var dnsTimeout=Task.Delay(3200,token);
+                var dns=System.Net.Dns.GetHostAddressesAsync(node.Host);
+                if(await Task.WhenAny(dns,dnsTimeout)!=dns){ObserveFailure(dns);throw new TimeoutException();}
+                var resolved=(await dns).Where(PublicAddress).OrderBy(a=>a.AddressFamily==System.Net.Sockets.AddressFamily.InterNetwork?0:1).First();
+                dnsWatch.Stop();
+                if(token.IsCancellationRequested){node.DnsMs=prevDns;node.TcpMs=prevTcp;node.Tcp=prevLabel;node.UpdateProbeHint();return;}
+                node.DnsMs=dnsWatch.ElapsedMilliseconds;
+                ip=resolved;
+            }
+            if(node.Sing){
+                node.TcpMs=-1;
+                node.Tcp="UDP";
+                node.UpdateProbeHint();
+                return;
+            }
             token.ThrowIfCancellationRequested();
             using(var client=new System.Net.Sockets.TcpClient(ip.AddressFamily)){
+                var tcpTimeout=Task.Delay(3200,token);
                 var timer=System.Diagnostics.Stopwatch.StartNew();
                 var connect=client.ConnectAsync(ip,node.Port);
-                if(await Task.WhenAny(connect,timeout)!=connect){ObserveFailure(connect);throw new TimeoutException();}
+                if(await Task.WhenAny(connect,tcpTimeout)!=connect){ObserveFailure(connect);throw new TimeoutException();}
                 await connect;
-                if(!token.IsCancellationRequested)node.Tcp="TCP "+timer.ElapsedMilliseconds+" мс";
+                timer.Stop();
+                if(!token.IsCancellationRequested){
+                    node.TcpMs=timer.ElapsedMilliseconds;
+                    node.Tcp="TCP "+node.TcpMs+" мс";
+                    node.UpdateProbeHint();
+                }
             }
-        }catch{if(!token.IsCancellationRequested)node.Tcp="TCP —";}
+        }catch{
+            if(token.IsCancellationRequested){
+                node.DnsMs=prevDns;node.TcpMs=prevTcp;node.Tcp=prevLabel;node.UpdateProbeHint();
+            }else{
+                node.TcpMs=-1;
+                if(node.DnsMs<0)node.Tcp=node.Sing?"UDP":"DNS —";
+                else node.Tcp=node.Sing?"UDP":"TCP —";
+                node.UpdateProbeHint();
+            }
+        }
     }
     async Task MeasureFeed(Func<Node,int,CancellationToken,Task<string>> probe,bool tcp=false){
         if(changing||busy||locked||feed==null||feed.Nodes.Count==0)return;
@@ -126,24 +191,38 @@ sealed partial class DCSettings {
             while(pending.Count>0&&!token.IsCancellationRequested){
                 var node=pending.Dequeue();
                 var previous=node.LastProbe;
+                long prevCore=node.CoreMs,prevService=node.ServiceMs;
+                string prevTarget=node.ProbeTarget,prevHint=node.ProbeHint;
                 node.LastProbe="Проверка…";
                 string result;
+                bool failed=false;
                 try{result=(await probe(node,lane,token)).Split('·').Last().Trim();}
-                catch{result="Ошибка";}
-                if(token.IsCancellationRequested){node.LastProbe=previous;return;}
+                catch{result="Ошибка";failed=true;}
+                if(token.IsCancellationRequested){
+                    node.LastProbe=previous;node.CoreMs=prevCore;node.ServiceMs=prevService;
+                    node.ProbeTarget=prevTarget;node.ProbeHint=prevHint;
+                    return;
+                }
                 node.LastProbe=result;
+                if(failed){node.ServiceMs=-1;node.UpdateProbeHint();}
+                else{
+                    long ms=ParseMs(result);
+                    if(node.ServiceMs<0&&ms>=0)node.ServiceMs=ms;
+                    node.UpdateProbeHint();
+                }
                 if(DelayOf(node)!=Int32.MaxValue)ok++;
                 Notice("Проверено "+(++done)+" из "+total+"  ·  Ответили "+ok);
             }
         };
         try{
             if(tcp){
-                Notice("Измеряю TCP до серверов…");
+                Notice("Измеряю DNS и TCP до серверов…");
                 for(int pos=0;pos<total&&!token.IsCancellationRequested;pos+=32)
                     await Task.WhenAll(feed.Nodes.Skip(pos).Take(32).Select(n=>ProbeTcp(n,token)));
-                Notice("Проверяю HTTPS через серверы…");
+                if(!token.IsCancellationRequested)Notice("Проверяю HTTPS через серверы…");
             }
-            await Task.WhenAll(Enumerable.Range(0,Math.Min(6,total)).Select(run));
+            if(!token.IsCancellationRequested)
+                await Task.WhenAll(Enumerable.Range(0,Math.Min(6,total)).Select(run));
             if(byDelay)FilterNodes(Selected==null?null:Selected.Key);
             Notice((token.IsCancellationRequested?"Остановлено. ":"")+"Проверено "+done+" из "+total+"  ·  Ответили "+ok+". Подключение сохранено.");
         }finally{sweep.Dispose();sweep=null;changing=false;Refresh();}
@@ -220,7 +299,15 @@ sealed partial class DCSettings {
             foreach(var n in next.Nodes){
                 var match=remaining.FirstOrDefault(x=>x.Config==n.Config&&x.Name==n.Name)??
                     remaining.FirstOrDefault(x=>x.Name==n.Name&&x.Protocol==n.Protocol&&x.Host==n.Host&&x.Port==n.Port);
-                if(match!=null){n.Key=match.Key;if(n.Config==match.Config){n.LastProbe=match.LastProbe;n.Tcp=match.Tcp;}remaining.Remove(match);}
+                if(match!=null){
+                    n.Key=match.Key;
+                    if(n.Config==match.Config){
+                        n.LastProbe=match.LastProbe;n.Tcp=match.Tcp;
+                        n.DnsMs=match.DnsMs;n.TcpMs=match.TcpMs;n.CoreMs=match.CoreMs;n.ServiceMs=match.ServiceMs;
+                        n.ProbeTarget=match.ProbeTarget;n.ProbeHint=match.ProbeHint;
+                    }
+                    remaining.Remove(match);
+                }
             }
             if(remaining.Any(n=>n.Key==db.Last))updated.Last=null;
             updated.Feeds[updated.Feeds.IndexOf(old)]=next;
@@ -274,40 +361,71 @@ sealed partial class DCSettings {
             Notice("Список удалён из DC.");
         }catch(Exception e){Notice(SafeMessage(e));}
     }
+    void RecordTunFailure(TunError primary,TunError compat,bool proxyFallback){
+        if(primary==null)return;
+        var last=compat??primary;
+        lastTunFailure=new TunFailure{
+            PrimaryCode="TUN "+primary.Code,
+            PrimaryStage=primary.Stage,
+            CompatCode=compat==null?null:"TUN "+compat.Code,
+            CompatStage=compat==null?null:compat.Stage,
+            Message=last.Message,
+            Time=DateTime.Now.ToString("HH:mm:ss"),
+            ProxyFallback=proxyFallback
+        };
+        RefreshTunFailureUi();
+    }
+    void RecordStageFailure(string code,string stage,string message){
+        lastTunFailure=new TunFailure{
+            PrimaryCode=code,PrimaryStage=stage,Message=message,
+            Time=DateTime.Now.ToString("HH:mm:ss"),ProxyFallback=false
+        };
+        RefreshTunFailureUi();
+    }
+    static string FormatProbeSummary(Node target,ProbeMetrics metrics){
+        string dns=target.DnsMs==0?"DNS 0 мс":target.DnsMs>0?"DNS "+target.DnsMs+" мс":"DNS —";
+        string net=target.Sing?"UDP":target.TcpMs>=0?"TCP "+target.TcpMs+" мс":"TCP —";
+        return "Ответ через "+Clean(target.Name,28)+": HTTPS "+metrics.ServiceMs+" мс ("+dns+", "+net+", ядро "+metrics.CoreMs+" мс). Не заменяет пинг игры.";
+    }
     async Task<bool> UseNode(Node target,bool testOnly){
         if(target==null||changing||busy)return false;
         if(target==active&&!testOnly)return true;
         changing=true;UpdateButtons();
-        Notice("Проверяю HTTPS через "+Clean(target.Name,36)+"…");
+        Notice("Измеряю DNS, ядро и HTTPS через "+Clean(target.Name,32)+"…");
         bool connected=false;
         target.LastProbe="Проверка…";
         try{
-            var check=Task.Run(()=>TestNode(target));
             await ProbeTcp(target,CancellationToken.None);
-            string result=await check;
-            target.LastProbe=result.Split('·').Last().Trim();
-            if(testOnly){Notice("Ответ через "+Clean(target.Name,36)+" — "+result+". Текущий маршрут сохранён.");return true;}
+            var metrics=await Task.Run(()=>TestNodeDetailed(target,0,CancellationToken.None,null));
+            target.LastProbe=metrics.ServiceMs>=0?(metrics.ServiceMs+" мс"):metrics.ResultText.Split('·').Last().Trim();
+            if(testOnly){Notice(FormatProbeSummary(target,metrics));return true;}
             bool replaceHapp=IsUp("happ-tun")||LocalListener();
             if(replaceHapp&&!Confirm("Сервер ответил. Отключить Happ и включить DC для Telegram, ChatGPT, Codex и Dead by Daylight? Связь кратковременно прервётся. Windows запросит права администратора.")){
                 Notice("Сервер проверен. Текущее подключение сохранено.");return false;
             }
             Notice("Подключаю сервер. Подтверди запрос Windows…");
-            TunError failed=null;
+            TunError primaryErr=null,compatErr=null;
             try{await Task.Run(()=>SwitchNode(target,replaceHapp));}
-            catch(TunError error){failed=error;}
-            if(failed!=null&&active==null&&!replaceHapp&&Confirm(failed.Message+"\n\nПопробовать запасной TUN? Будет создан отдельный адаптер с меньшим MTU. Через него пойдёт только IPv4, IPv6 может идти напрямую. Windows снова запросит права.")){
+            catch(TunError error){primaryErr=error;RecordTunFailure(primaryErr,null,false);}
+            if(primaryErr!=null&&primaryErr.Code!=10&&active==null&&!replaceHapp&&Confirm(primaryErr.Message+"\n\nПопробовать запасной TUN? Будет создан отдельный адаптер с меньшим MTU. Через него пойдёт только IPv4, IPv6 может идти напрямую. Windows снова запросит права.")){
                 Notice("Запускаю запасной TUN IPv4…");
-                try{await Task.Run(()=>SwitchNode(target,false,true));failed=null;}
-                catch(TunError retry){failed=retry;}
+                try{await Task.Run(()=>SwitchNode(target,false,true));primaryErr=null;compatErr=null;}
+                catch(TunError retry){compatErr=retry;RecordTunFailure(primaryErr,compatErr,false);}
             }
-            if(failed!=null){
-                if(active!=null||replaceHapp||!Confirm(failed.Message+"\n\nЗапустить только локальный прокси? Отдельные окна браузера DC будут работать через сервер. Игра и другие приложения автоматически не переключатся."))throw failed;
+            if(primaryErr!=null){
+                var lastErr=compatErr??primaryErr;
+                if(active!=null||replaceHapp||!Confirm(lastErr.Message+"\n\nЗапустить только локальный прокси? Отдельные окна браузера DC будут работать через сервер. Игра и Telegram Desktop автоматически не переключатся (для Telegram потребуется SOCKS5 127.0.0.1:17808)."))throw lastErr;
                 core=await Task.Run(()=>StartNode(target,HttpDC));
                 active=target;
-                Notice(failed.Message+" Только прокси. Нажми «Подключить Telegram» и подтверди в клиенте.");
+                telegramProxyOffered=false;
+                RecordTunFailure(primaryErr,compatErr,true);
+                Notice(lastTunFailure.ShortSummary()+" · Только прокси (127.0.0.1:17808 / 17809). Нажми «Подключить Telegram» и подтверди в клиенте.");
                 return true;
             }
             connected=true;
+            lastTunFailure=null;
+            telegramProxyOffered=false;
+            RefreshTunFailureUi();
             Remember(target.Key);
             Notice(IsUp("dc-tun-v4")?"Запасной TUN подключён. IPv6 может идти напрямую.":"Подключено. При закрытии окна DC останется в трее.");
             if(!File.Exists(NoZap)&&ProcessCount()==0){
@@ -315,20 +433,35 @@ sealed partial class DCSettings {
                 catch{Notice("Сервер подключён. Для запуска Zapret нажми «Запустить» рядом с его названием.");}
             }
             return true;
+        }catch(Win32Exception e){
+            if(target.LastProbe=="Проверка…"){target.LastProbe="Ошибка";target.ServiceMs=-1;target.UpdateProbeHint();}
+            if(!testOnly&&!connected&&e.NativeErrorCode==1223)RecordStageFailure("UAC 1223","запрос UAC","Запрос прав администратора отменён.");
+            Notice((connected?"Сервер подключён. ":"")+SafeMessage(e));return connected;
         }catch(Exception e){
-            if(target.LastProbe=="Проверка…")target.LastProbe="Ошибка";
+            if(target.LastProbe=="Проверка…"){target.LastProbe="Ошибка";target.ServiceMs=-1;target.UpdateProbeHint();}
+            if(!testOnly&&!connected&&e is LocalError&&e.Message.StartsWith("TUN 20"))RecordStageFailure("TUN 20","запрос UAC",e.Message);
             Notice((connected?"Сервер подключён. ":"")+SafeMessage(e));return connected;
         }
         finally{changing=false;Refresh();}
     }
+    string DisconnectPrompt(bool dc,bool wasProxyOnly){
+        if(dc&&wasProxyOnly)return "Отключить локальный прокси DC? После отключения выключи SOCKS5 127.0.0.1:17808 в настройках Telegram Desktop. Zapret продолжит работу, если он запущен.";
+        return "Отключить "+(dc?"сервер DC":"Happ")+"? Zapret продолжит работу, если он запущен.";
+    }
+    string DisconnectNotice(bool wasProxyOnly){
+        if(wasProxyOnly||telegramProxyOffered)return "Прокси DC отключён. Выключи SOCKS5 127.0.0.1:17808 в Telegram Desktop, иначе клиент останется без сети.";
+        return "Соединение отключено. Параметры автозапуска сохранены.";
+    }
     async void Disconnect(){
         if(changing||busy)return;
         bool dc=active!=null;
-        if(!Confirm("Отключить "+(dc?"сервер DC":"Happ")+"? Zapret продолжит работу, если он запущен."))return;
+        bool wasProxyOnly=dc&&tunnel==null;
+        if(!Confirm(DisconnectPrompt(dc,wasProxyOnly)))return;
         changing=true;UpdateButtons();
         try{
             if(dc)await Task.Run(()=>DropDC());else await Task.Run(()=>StopHapp());
-            Notice("Соединение отключено. Параметры автозапуска сохранены.");
+            Notice(DisconnectNotice(wasProxyOnly));
+            telegramProxyOffered=false;
         }catch(Exception e){Notice(SafeMessage(e));}
         finally{changing=false;Refresh();}
     }
@@ -352,18 +485,44 @@ sealed partial class DCSettings {
             if(video)await Task.Run(()=>OpenYouTube(privateWindow));
             else{
                 Node previousNode=active;
+                bool wasProxyOnly=previousNode!=null&&tunnel==null;
                 if(active!=null)await Task.Run(()=>DropDC());
                 try{
                     await Task.Run(delegate {if(VerifiedProxy()!=null)OpenHapp(false);else ConnectHapp();});
                 }catch{
-                    if(previousNode!=null&&!IsUp("happ-tun"))try{StartDC(previousNode);}catch{}
+                    if(previousNode!=null&&!IsUp("happ-tun"))try{if(wasProxyOnly){core=StartNode(previousNode,HttpDC);active=previousNode;}else StartDC(previousNode);}catch{}
                     throw;
                 }
                 Remember(null);
+                if(wasProxyOnly||telegramProxyOffered){
+                    telegramProxyOffered=false;
+                    Notice("Выбран Happ. Выключи SOCKS5 127.0.0.1:17808 в настройках Telegram Desktop.");
+                    return;
+                }
             }
             Notice(video?"Вкладки отдельного окна используют прокси. Обычный профиль Edge сохранён.":"Выбран Happ. Проверь подключение в его окне.");
         }catch(Exception e){Notice(e is InvalidOperationException||e is FileNotFoundException?e.Message:SafeMessage(e));}
         finally{changing=false;Refresh();}
+    }
+    string OpenTelegramProxy(Func<string,bool> opener=null){
+        var child=core;
+        if(child==null||child.HasExited||PortOwner(SocksDC)!=child.Id)
+            return "Локальный SOCKS5 127.0.0.1:17808 недоступен. Переподключи сервер DC.";
+        var socks=ProbeDcSocks5(false,CancellationToken.None);
+        if(!socks.HandshakeOk)
+            return "Локальный SOCKS5 127.0.0.1:17808 не ответил ("+socks.Label+"). Переподключи сервер DC.";
+        string uri="tg://socks?server=127.0.0.1&port="+SocksDC;
+        bool opened=false;
+        try{
+            if(opener!=null)opened=opener(uri);
+            else{
+                using(System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uri){UseShellExecute=true})){}
+                opened=true;
+            }
+        }catch{opened=false;}
+        telegramProxyOffered=true;
+        if(opened)return "Подтверди SOCKS5 127.0.0.1:17808 в Telegram Desktop. После отключения DC выключи прокси в Telegram.";
+        return "Ссылку tg:// не удалось открыть. В Telegram вручную выбери SOCKS5, адрес 127.0.0.1, порт 17808, без логина и пароля.";
     }
     void BindServers(){
         var canvas=Get<Canvas>("Waves");
@@ -388,17 +547,25 @@ sealed partial class DCSettings {
         Get<Button>("PrivateVideo").Click+=delegate {Media(true,true);};
         Get<Button>("Switch").Click+=async delegate {await UseNode(Selected,false);};
         Get<Button>("TestNode").Click+=async delegate {await UseNode(Selected,true);};
-        Get<Button>("TelegramProxy").Click+=delegate{
+        Get<Button>("TelegramProxy").Click+=async delegate{
             if(changing||busy||active==null||tunnel!=null)return;
-            try{
-                if(core==null||core.HasExited||PortOwner(SocksDC)!=core.Id)throw new LocalError("Прокси DC недоступен. Переподключись.");
-                using(System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("tg://socks?server=127.0.0.1&port="+SocksDC){UseShellExecute=true})){}
-                Notice("Подтверди SOCKS5 в Telegram. После отключения DC выключи прокси в Telegram.");
-            }catch{Notice("В Telegram выбери SOCKS5, адрес 127.0.0.1, порт 17808, без логина и пароля.");}
+            string msg=await Task.Run(()=>OpenTelegramProxy());
+            Notice(msg);
+        };
+        Get<TextBlock>("EngineHint").MouseLeftButtonUp+=delegate{
+            if(lastTunFailure!=null)CopyTunFailure();
         };
         Get<Button>("ProbeAll").Click+=async delegate {
             if(sweep!=null){sweep.Cancel();UpdateButtons();return;}
-            await MeasureFeed((node,lane,token)=>Task.Run(()=>TestNode(node,lane,token),token),true);
+            if(changing||busy||locked||feed==null||feed.Nodes.Count==0)return;
+            VerifiedEngines verified=null;
+            try{
+                bool needXray=feed.Nodes.Any(n=>!n.Sing);
+                bool needSing=feed.Nodes.Any(n=>n.Sing);
+                verified=await Task.Run(()=>VerifiedEngines.Open(needXray,needSing));
+                await MeasureFeed((node,lane,token)=>Task.Run(()=>TestNodeDetailed(node,lane,token,verified).ResultText,token),true);
+            }catch(Exception e){Notice(SafeMessage(e));}
+            finally{if(verified!=null)verified.Dispose();}
         };
         Get<Button>("SortDelay").Click+=delegate{
             byDelay=!byDelay;

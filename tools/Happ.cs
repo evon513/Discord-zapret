@@ -99,16 +99,9 @@ sealed partial class DCSettings {
     static string VerifiedProxy() {
         var local=OwnProxy();if(local!=null)return local; if(!LocalListener()) return null;
         int port=LocalPort;
-        string q="SELECT OwningProcess FROM MSFT_NetTCPConnection WHERE LocalAddress='127.0.0.1' AND LocalPort="+port+" AND State=2";
-        using(var search=new ManagementObjectSearcher(@"root\StandardCimv2",q))
-        using(var rows=search.Get()) {
-            foreach(ManagementObject row in rows) {
-                using(row) using(var process=Process.GetProcessById(Convert.ToInt32(row["OwningProcess"]))) {
-                    if(String.Equals(process.MainModule.FileName,HappCore,StringComparison.OrdinalIgnoreCase))
-                        return "http://127.0.0.1:"+port;
-                }
-            }
-        }
+        int pid=PortOwner(port);
+        string path=ProcessPathSafe(pid);
+        if(SamePath(path,HappCore)) return "http://127.0.0.1:"+port;
         throw new InvalidOperationException("Порт "+port+" не принадлежит Happ. Проверь локальный HTTP-прокси.");
     }
     static bool SplitSelected() {

@@ -65,6 +65,14 @@
     </ControlTemplate.Triggers>
    </ControlTemplate></Setter.Value></Setter>
   </Style>
+  <Style TargetType="ListBox">
+   <Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/><Setter Property="Foreground" Value="White"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBox">
+    <Border Name="ListSurface" Background="{TemplateBinding Background}" BorderThickness="{TemplateBinding BorderThickness}" BorderBrush="{TemplateBinding BorderBrush}">
+     <ScrollViewer Focusable="False" Padding="{TemplateBinding Padding}"><ItemsPresenter/></ScrollViewer>
+    </Border>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
   <Style TargetType="ListBoxItem">
    <Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Cursor" Value="Hand"/>
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
@@ -115,8 +123,8 @@
        </Viewbox>
        <StackPanel Grid.Row="1" Margin="0,2,0,2">
         <TextBlock Name="EngineState" TextAlignment="Center" FontWeight="SemiBold" FontSize="22" TextTrimming="CharacterEllipsis"/>
-        <Button Name="TelegramProxy" Content="Подключить Telegram" Visibility="Collapsed" FontSize="13" Padding="6,4" Margin="0,3,0,0" ToolTip="SOCKS5 127.0.0.1:17808. После отключения DC выключи прокси в Telegram."/>
-        <TextBlock Name="EngineHint" TextAlignment="Center" Foreground="#B4C3CF" FontSize="13" Margin="0,5,0,0" TextTrimming="CharacterEllipsis"/>
+        <Button Name="TelegramProxy" Content="Подключить Telegram" Visibility="Collapsed" FontSize="13" Padding="6,4" Margin="0,3,0,0" ToolTip="SOCKS5 127.0.0.1:17808 (loopback). После отключения DC выключи прокси в Telegram."/>
+        <TextBlock Name="EngineHint" TextAlignment="Center" Foreground="#B4C3CF" FontSize="12" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
        </StackPanel>
       </Grid>
      </Grid>
@@ -158,13 +166,16 @@
        <ListBox.ItemTemplate><DataTemplate><DockPanel>
         <Border DockPanel.Dock="Right" Background="#16AFC6D6" CornerRadius="5" Padding="8,4" Margin="12,0,0,0" VerticalAlignment="Center">
          <TextBlock Text="{Binding Kind}" Foreground="#B4C6D8" FontSize="11" FontWeight="SemiBold"/></Border>
-        <StackPanel DockPanel.Dock="Right" VerticalAlignment="Center" HorizontalAlignment="Right"><TextBlock HorizontalAlignment="Right" FontSize="12" Margin="6,0,0,0" Text="{Binding LastProbe}" ToolTip="Последняя проверка HTTPS за этот сеанс">
+        <StackPanel DockPanel.Dock="Right" VerticalAlignment="Center" HorizontalAlignment="Right" ToolTip="{Binding ProbeHint}"><TextBlock HorizontalAlignment="Right" FontSize="12" Margin="6,0,0,0" Text="{Binding LastProbe}">
          <TextBlock.Style><Style TargetType="TextBlock">
           <Setter Property="Foreground" Value="#77E6C6"/>
-          <Style.Triggers><DataTrigger Binding="{Binding LastProbe}" Value="Ошибка"><Setter Property="Foreground" Value="#FFB49D"/></DataTrigger></Style.Triggers>
+          <Style.Triggers>
+           <DataTrigger Binding="{Binding LastProbe}" Value="Ошибка"><Setter Property="Foreground" Value="#FFB49D"/></DataTrigger>
+           <DataTrigger Binding="{Binding LastProbe}" Value="Проверка…"><Setter Property="Foreground" Value="#A1ADBF"/></DataTrigger>
+          </Style.Triggers>
          </Style></TextBlock.Style>
         </TextBlock>
-        <TextBlock Text="{Binding Tcp}" FontSize="11" Foreground="#A1ADBF" HorizontalAlignment="Right" ToolTip="TCP до узла. Выше — время ответа HTTPS через него."/></StackPanel>
+        <TextBlock Text="{Binding Tcp}" FontSize="11" Foreground="#A1ADBF" HorizontalAlignment="Right"/></StackPanel>
         <StackPanel><TextBlock Text="{Binding Name}" FontWeight="SemiBold" ToolTip="{Binding Name}" TextTrimming="CharacterEllipsis"/>
          <TextBlock Text="{Binding Detail}" Foreground="#A1ADBF" FontSize="12" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/></StackPanel>
        </DockPanel></DataTemplate></ListBox.ItemTemplate>
@@ -249,14 +260,15 @@
    </Grid>
   </ScrollViewer>
   <ScrollViewer Grid.Row="1" Name="TestsPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-   <Border Style="{StaticResource Card}" VerticalAlignment="Top" Padding="26,24">
+   <Border Style="{StaticResource Card}" VerticalAlignment="Top" Padding="22,14">
     <StackPanel>
      <DockPanel><Button Name="Test" Style="{StaticResource Primary}" DockPanel.Dock="Right" Content="Проверить" MinWidth="130" VerticalAlignment="Center"/>
       <StackPanel Margin="0,0,10,0"><TextBlock Text="Доступность сервисов" Style="{StaticResource Caption}"/>
-       <TextBlock Name="RouteInfo" Style="{StaticResource Small}"/></StackPanel>
+       <TextBlock Name="RouteInfo" Style="{StaticResource Small}"/>
+       <TextBlock Name="TunDiagInfo" Visibility="Collapsed" Foreground="#FFC18E" FontSize="12" Margin="0,3,0,0" TextWrapping="Wrap" Cursor="Hand"/></StackPanel>
      </DockPanel>
-     <UniformGrid Name="Services" Columns="1" Margin="0,20,0,10"/>
-     <TextBlock Name="TestInfo" Style="{StaticResource Small}" Text="Для сайтов измеряется время ответа HTTPS, для Dead by Daylight — время подключения к сервису Steam. Пинг матча измеряется в игре."/>
+     <UniformGrid Name="Services" Columns="1" Margin="0,8,0,6"/>
+     <TextBlock Name="TestInfo" Style="{StaticResource Small}" Text="Для сайтов измеряется время ответа HTTPS, для Telegram отдельно проверяются сайт, локальный SOCKS5 127.0.0.1:17808 и маршрут приложения. Пинг матча измеряется в игре."/>
     </StackPanel>
    </Border>
   </ScrollViewer>

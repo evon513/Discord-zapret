@@ -12,19 +12,42 @@ using J=System.Collections.Generic.Dictionary<string,object>;
 
 sealed partial class DCSettings {
     public class Node : System.ComponentModel.INotifyPropertyChanged {
-        string lastProbe,tcp;
+        string lastProbe,tcp,probeHint;
+        [ScriptIgnore] public long DnsMs=-1;
+        [ScriptIgnore] public long TcpMs=-1;
+        [ScriptIgnore] public long CoreMs=-1;
+        [ScriptIgnore] public long ServiceMs=-1;
+        [ScriptIgnore] public string ProbeTarget;
+        void Notify(string prop){
+            var changed=PropertyChanged;
+            if(changed!=null)changed(this,new System.ComponentModel.PropertyChangedEventArgs(prop));
+        }
         [ScriptIgnore] public string Tcp {
             get{return tcp;}
-            set{tcp=value;var notify=PropertyChanged;if(notify!=null)notify(this,new System.ComponentModel.PropertyChangedEventArgs("Tcp"));}
+            set{tcp=value;Notify("Tcp");}
         }
         public event System.ComponentModel.PropertyChangedEventHandler PropertyChanged;
         [ScriptIgnore] public string LastProbe {
             get{return lastProbe;}
-            set{
-                lastProbe=value;
-                var changed=PropertyChanged;
-                if(changed!=null)changed(this,new System.ComponentModel.PropertyChangedEventArgs("LastProbe"));
-            }
+            set{lastProbe=value;Notify("LastProbe");}
+        }
+        [ScriptIgnore] public string ProbeHint {
+            get{return String.IsNullOrEmpty(probeHint)?"Нажми «Пинг» или «Пинг всех» для замера DNS, запуска ядра и ответа HTTPS.":probeHint;}
+            set{probeHint=value;Notify("ProbeHint");}
+        }
+        public void UpdateProbeHint(){
+            var lines=new List<string>();
+            if(DnsMs==0)lines.Add("DNS: IP-адрес (0 мс)");
+            else if(DnsMs>0)lines.Add("DNS: "+DnsMs+" мс");
+            else if(tcp=="DNS —")lines.Add("DNS: ошибка или тайм-аут");
+            if(Sing)lines.Add("Транспорт: UDP (TCP не измеряется)");
+            else if(TcpMs>=0)lines.Add("TCP до узла: "+TcpMs+" мс");
+            else if(tcp=="TCP —")lines.Add("TCP до узла: нет ответа");
+            if(CoreMs>=0)lines.Add("Запуск локального ядра: "+CoreMs+" мс");
+            if(ServiceMs>=0)lines.Add("Ответ HTTPS"+(String.IsNullOrEmpty(ProbeTarget)?"":" ("+ProbeTarget+")")+": "+ServiceMs+" мс");
+            else if(lastProbe=="Ошибка")lines.Add("Ответ HTTPS: ошибка");
+            if(lines.Count>0)lines.Add("HTTPS-замер не равен игровому пингу.");
+            ProbeHint=lines.Count==0?null:String.Join("\n",lines);
         }
         public string Name {get;set;}
         public string Protocol {get;set;}
@@ -258,7 +281,7 @@ sealed partial class DCSettings {
         var r=FeedRequest(u,address);
         r.Timeout=8500;r.ReadWriteTimeout=12000;r.AllowAutoRedirect=false;
         r.AutomaticDecompression=DecompressionMethods.GZip|DecompressionMethods.Deflate;
-        r.UserAgent="DC/1.0.6 (Windows; Xray)";
+        r.UserAgent="DC/1.0.7 (Windows; Xray)";
         r.KeepAlive=false;
         r.Proxy=proxy==null?null:new WebProxy(proxy);
         if(sendDevice){
