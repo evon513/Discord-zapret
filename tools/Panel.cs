@@ -1,0 +1,433 @@
+using System;
+using System.IO;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.ComponentModel;
+using Forms=System.Windows.Forms;
+
+sealed partial class DCSettings {
+    static readonly string NoZap=Path.Combine(StateDir,"no-zap-with-server.flag");
+    Vault db;
+    Feed feed;
+    bool changing,locked,quitting;
+    Forms.NotifyIcon tray;
+    Node Selected {get {return Get<ListBox>("NodeList").SelectedItem as Node;}}
+    Node Preferred {get {return db.Feeds.SelectMany(f=>f.Nodes).FirstOrDefault(n=>n.Key==db.Last);}}
+    bool Confirm(string msg){
+        return MessageBox.Show(window,msg,"DC",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes;
+    }
+    void ShowTab(bool servers,bool tests=false){
+        Get<Grid>("ServersPage").Visibility=servers?Visibility.Visible:Visibility.Collapsed;
+        Get<ScrollViewer>("NetworkPage").Visibility=servers||tests?Visibility.Collapsed:Visibility.Visible;
+        Get<ScrollViewer>("TestsPage").Visibility=tests?Visibility.Visible:Visibility.Collapsed;
+        foreach(var name in new[]{"TabServers","TabSettings","TabTests"}){
+            var tab=Get<Button>(name);
+            bool selected=name==(servers?"TabServers":tests?"TabTests":"TabSettings");
+            tab.Background=Paint(selected?"#1D302E":"Transparent");
+            tab.Foreground=Paint(selected?"#77E6C6":"#AEBAC9");
+        }
+    }
+    bool hasConnection;
+    void UpdateButtons(){
+        bool free=!busy&&!changing;
+        Node node=Selected;
+        Get<Button>("Switch").IsEnabled=free&&node!=null&&node!=active;
+        Get<Button>("Switch").Content=node==active&&active!=null?"Подключено":active==null?"Подключить":"Переключить";
+        Get<Button>("TestNode").IsEnabled=free&&node!=null;
+        Get<Button>("Renew").IsEnabled=free&&feed!=null&&!String.IsNullOrEmpty(feed.Source);
+        Get<Button>("RetryFeed").IsEnabled=Get<Button>("Renew").IsEnabled;
+        Get<Button>("ShowLink").IsEnabled=Get<Button>("Renew").IsEnabled;
+        Get<CheckBox>("SecureLink").IsEnabled=free&&!locked;
+        Get<Button>("RemoveFeed").IsEnabled=free&&feed!=null;
+        Get<Button>("Provider").IsEnabled=free&&db.Feeds.Count>0;
+        Get<Button>("Import").IsEnabled=free&&!locked;
+        Get<Button>("Paste").IsEnabled=free&&!locked;
+        Get<TextBox>("InputLink").IsEnabled=free&&!locked;
+        foreach(string name in new[]{"QuickZap","Run","ShortVideo","PrivateVideo","HappOpen","ExpandImport","CollapseImport"})Get<Button>(name).IsEnabled=free;
+        Get<ProgressBar>("Progress").Visibility=free?Visibility.Collapsed:Visibility.Visible;
+        var power=Get<Button>("Disconnect");
+        power.IsEnabled=free&&(hasConnection||!locked);
+        bool limit=feed!=null&&feed.Nodes.Count==0;
+        string action=hasConnection?"Отключить":node!=null?"Подключить":limit?"Загрузить серверы":"Добавить сервер";
+        power.ToolTip=action;
+        System.Windows.Automation.AutomationProperties.SetName(power,action);
+        if(!hasConnection)Get<TextBlock>("EngineHint").Text=node!=null?node.Name:limit?"Ожидание серверов":"Добавь сервер для подключения";
+        Get<ListBox>("NodeList").IsEnabled=!changing;
+        Get<TextBox>("Search").IsEnabled=!changing;
+    }
+    void RefreshServers(bool happ){
+        if(db==null||changing)return;
+        if(active!=null && (core==null||tunnel==null||core.HasExited||tunnel.HasExited)){
+            DropDC();
+            ShowPanel();
+            Notice("Туннель DC остановлен. Проверь подключение и выбери сервер ещё раз.");
+        }
+        var state=Get<TextBlock>("EngineState");
+        hasConnection=active!=null||happ||LocalListener();
+        state.Text=active!=null||happ?"Подключено":hasConnection?"Прокси включён":"Отключено";
+        var power=Get<Button>("Disconnect");
+        power.Background=Paint(hasConnection?"#6AE7C2":"#31404B");
+        power.Foreground=Paint(hasConnection?"#0D2A25":"#DCE7F4");
+        var hint=Get<TextBlock>("EngineHint");
+        if(hasConnection)hint.Text=active!=null?"DC   ·   "+active.Name:"Через Happ";
+        Get<System.Windows.Controls.Canvas>("Waves").Opacity=hasConnection?1:.32;
+        Get<Button>("QuickZap").Content=ProcessCount()>0?"Остановить":"Запустить";
+        UpdateButtons();
+    }
+    void FilterNodes(string key){
+        string query=Get<TextBox>("Search").Text.Trim();
+        Get<TextBlock>("SearchHint").Visibility=query==""?Visibility.Visible:Visibility.Collapsed;
+        var nodes=(feed==null?new List<Node>():feed.Nodes).Where(n=>(n.Name+" "+n.Protocol+" "+n.Detail).IndexOf(query,StringComparison.OrdinalIgnoreCase)>=0).ToArray();
+        var list=Get<ListBox>("NodeList");
+        list.ItemsSource=nodes;
+        list.SelectedItem=nodes.FirstOrDefault(n=>n.Key==key)??nodes.FirstOrDefault();
+        if(list.SelectedItem!=null)list.ScrollIntoView(list.SelectedItem);
+        Get<TextBlock>("NodeCount").Text=nodes.Length+" из "+(feed==null?0:feed.Nodes.Count);
+        bool limited=feed!=null&&feed.Nodes.Count==0;
+        Get<StackPanel>("Limited").Visibility=limited?Visibility.Visible:Visibility.Collapsed;
+        Get<StackPanel>("ListActions").Visibility=limited?Visibility.Collapsed:Visibility.Visible;
+        Get<Border>("FilterBar").Visibility=limited?Visibility.Collapsed:Visibility.Visible;
+        list.Visibility=limited?Visibility.Collapsed:Visibility.Visible;
+        Get<StackPanel>("Empty").Visibility=!limited&&nodes.Length==0?Visibility.Visible:Visibility.Collapsed;
+        Get<TextBlock>("EmptyName").Text=locked?"Хранилище недоступно":feed==null?"Здесь появятся серверы":"Совпадений нет";
+        Get<TextBlock>("EmptyHint").Text=locked?"Проверь профиль Windows. Файл подписок сохранён.":feed==null?"Вставь ссылку от провайдера и нажми «Добавить».":"Измени запрос или выбери другую подписку.";
+        UpdateButtons();
+    }
+    void Pick(Feed f,string key){
+        feed=f;
+        ShowImport(f==null);
+        Get<Button>("Provider").Content=f==null?"Нет подписок":Clean(f.Label,17)+"    ▾";
+        Get<Button>("Provider").ToolTip=f==null?"Выбрать подписку":f.Label;
+        Get<TextBlock>("FeedHint").Text=f==null?"Можно добавить несколько подписок.":
+            (String.IsNullOrEmpty(f.Source)?"Локальный список":"Подписка")+"   ·   "+f.Updated.ToLocalTime().ToString("dd.MM.yyyy HH:mm")+
+            (f.Skipped>0?"   ·   Пропущено записей — "+f.Skipped:"");
+        Get<TextBox>("Search").Clear();
+        FilterNodes(key);
+    }
+    void ShowImport(bool expand){
+        if(!expand)Get<TextBox>("InputLink").Clear();
+        Get<TextBlock>("ImportHint").Text="Вставь ссылку на подписку или отдельный сервер";
+        Get<Border>("AddCard").Visibility=expand?Visibility.Visible:Visibility.Collapsed;
+        Get<Grid>("ServerList").Visibility=expand?Visibility.Collapsed:Visibility.Visible;
+        Get<TextBlock>("ImportTitle").Text=locked?"Хранилище недоступно":feed==null?"Добавить серверы":"Новая подписка";
+        if(locked)Get<TextBlock>("ImportHint").Text="Проверь профиль Windows. Файл подписок сохранён.";
+        Get<Button>("ExpandImport").Visibility=expand?Visibility.Collapsed:Visibility.Visible;
+        Get<Button>("CollapseImport").Visibility=feed==null?Visibility.Collapsed:Visibility.Visible;
+    }
+    void ChooseFeed(){
+        var anchor=Get<Button>("Provider");
+        var menu=new ContextMenu{PlacementTarget=anchor,Placement=PlacementMode.Bottom,MinWidth=anchor.ActualWidth,
+            Background=Paint("#202731"),Foreground=Paint("#E4ECF6"),BorderBrush=Paint("#384353"),Padding=new Thickness(5)};
+        menu.ItemContainerStyle=(Style)window.FindResource("FeedChoice");
+        foreach(var f in db.Feeds){
+            var item=new MenuItem{Header=Clean(f.Label,36)+"   ·   "+f.Nodes.Count,IsChecked=f==feed};
+            item.Click+=delegate {Pick(f,db.Last);};
+            menu.Items.Add(item);
+        }
+        menu.IsOpen=true;
+    }
+    void Commit(Vault next){
+        if(locked)throw new LocalError("Хранилище недоступно. Файл подписок сохранён.");
+        try{SaveVault(next);db=next;}
+        catch{throw new LocalError("Не удалось записать подписки в профиль Windows. Проверь доступ к папке DC-Zapret.");}
+    }
+    void Remember(string key){
+        if(db.Last!=key)Commit(new Vault{Feeds=db.Feeds,Last=key});
+    }
+    void StoreFeed(Feed next){
+        var updated=new Vault{Feeds=db.Feeds.ToList(),Last=db.Last};
+        Feed old=String.IsNullOrEmpty(next.Source)?null:db.Feeds.FirstOrDefault(f=>f.Source==next.Source);
+        string selected=Selected==null?db.Last:Selected.Key;
+        if(old!=null&&old.Nodes.Count>0&&next.Nodes.Count==0)throw new DeviceLimit();
+        if(old==null)updated.Feeds.Add(next);
+        else{
+            var remaining=old.Nodes.ToList();
+            foreach(var n in next.Nodes){
+                var match=remaining.FirstOrDefault(x=>x.Config==n.Config&&x.Name==n.Name)??
+                    remaining.FirstOrDefault(x=>x.Name==n.Name&&x.Protocol==n.Protocol&&x.Host==n.Host&&x.Port==n.Port);
+                if(match!=null){n.Key=match.Key;remaining.Remove(match);}
+            }
+            if(remaining.Any(n=>n.Key==db.Last))updated.Last=null;
+            updated.Feeds[updated.Feeds.IndexOf(old)]=next;
+        }
+        Commit(updated);
+        Pick(next,selected);
+    }
+    static string SafeMessage(Exception e){
+        var native=e as Win32Exception;
+        if(native!=null&&native.NativeErrorCode==1223)return "Запрос прав отменён.";
+        return e is LocalError?e.Message:"Не удалось выполнить операцию. Проверь подключение и наличие файлов в tools.";
+    }
+    void ImportStatus(string message,bool error){
+        var status=Get<TextBlock>("ImportStatus");
+        status.Text=message;
+        status.Foreground=Paint(error?"#FFB49D":"#9DA9BA");
+    }
+    async void ImportFeed(bool update){
+        if(locked||changing||busy)return;
+        var input=Get<TextBox>("InputLink");
+        string link=update?feed.Source:input.Text;
+        bool plain=update?feed.PlainLink:Get<CheckBox>("SecureLink").IsChecked!=true;
+        if(String.IsNullOrWhiteSpace(link)){ImportStatus("Вставь ссылку на подписку или данные сервера.",true);input.Focus();return;}
+        if(!update)ImportStatus("Проверяю ссылку…",false);
+        changing=true;UpdateButtons();Notice("Читаю список серверов…");
+        try{
+            var next=await Task.Run(()=>Fetch(link));
+            next.PlainLink=plain&&!String.IsNullOrEmpty(next.Source);
+            StoreFeed(next);
+            if(!update)input.Clear();
+            if(next.Nodes.Count==0){Notice("Провайдер не выдал серверы. Ссылка сохранена для повторной загрузки.");return;}
+            Notice("Загружено серверов — "+next.Nodes.Count+". "+(active==null?"Выбери сервер и нажми «Подключить».":"Для применения новых параметров нажми «Переключить»."));
+        }catch(Exception e){
+            if(update)Notice(SafeMessage(e));
+            else{
+                ImportStatus(SafeMessage(e),true);
+                Notice("Подписка не добавлена. Можно исправить ссылку прямо в поле.");
+            }
+        }
+        finally{changing=false;Refresh();}
+    }
+    void RemoveFeed(){
+        if(changing||feed==null)return;
+        if(active!=null&&feed.Nodes.Any(n=>n.Key==active.Key)){Notice("Сначала отключи сервер этой подписки.");return;}
+        if(!Confirm("Удалить выбранный список из DC? Подписка у провайдера сохранится."))return;
+        try{
+            var updated=new Vault{Feeds=db.Feeds.Where(f=>f!=feed).ToList(),Last=db.Last};
+            if(feed.Nodes.Any(n=>n.Key==db.Last))updated.Last=null;
+            Commit(updated);
+            Pick(db.Feeds.FirstOrDefault(f=>f.Nodes.Contains(Preferred))??db.Feeds.FirstOrDefault(),db.Last);
+            Notice("Список удалён из DC.");
+        }catch(Exception e){Notice(SafeMessage(e));}
+    }
+    async Task<bool> UseNode(Node target,bool testOnly){
+        if(target==null||changing||busy)return false;
+        if(target==active&&!testOnly)return true;
+        changing=true;UpdateButtons();
+        Notice("Проверяю HTTPS через "+Clean(target.Name,36)+"…");
+        bool connected=false;
+        target.LastProbe="Проверка…";
+        try{
+            string result=await Task.Run(()=>TestNode(target));
+            target.LastProbe=result.Split('·').Last().Trim();
+            if(testOnly){Notice("Ответ через "+Clean(target.Name,36)+" — "+result+". Текущий маршрут сохранён.");return true;}
+            bool replaceHapp=IsUp("happ-tun")||LocalListener();
+            if(replaceHapp&&!Confirm("Сервер ответил. Отключить Happ и включить DC для Telegram, ChatGPT, Codex и Dead by Daylight? Связь кратковременно прервётся. Windows запросит права администратора.")){
+                Notice("Сервер проверен. Текущее подключение сохранено.");return false;
+            }
+            Notice("Подключаю сервер. Подтверди запрос Windows…");
+            await Task.Run(()=>SwitchNode(target,replaceHapp));
+            connected=true;
+            Remember(target.Key);
+            Notice("Подключено. При закрытии окна DC останется в трее.");
+            if(!File.Exists(NoZap)&&ProcessCount()==0){
+                try{using(Launch(false)){}}
+                catch{Notice("Сервер подключён. Для запуска Zapret нажми «Запустить» рядом с его названием.");}
+            }
+            return true;
+        }catch(Exception e){
+            if(target.LastProbe=="Проверка…")target.LastProbe="Ошибка";
+            Notice((connected?"Сервер подключён. ":"")+SafeMessage(e));return connected;
+        }
+        finally{changing=false;Refresh();}
+    }
+    async void Disconnect(){
+        if(changing||busy)return;
+        bool dc=active!=null;
+        if(!Confirm("Отключить "+(dc?"сервер DC":"Happ")+"? Zapret продолжит работу, если он запущен."))return;
+        changing=true;UpdateButtons();
+        try{
+            if(dc)await Task.Run(()=>DropDC());else await Task.Run(()=>StopHapp());
+            Notice("Соединение отключено. Параметры автозапуска сохранены.");
+        }catch(Exception e){Notice(SafeMessage(e));}
+        finally{changing=false;Refresh();}
+    }
+    async void Media(bool video,bool privateWindow=false){
+        if(changing||busy)return;
+        if(video&&active==null&&Preferred!=null&&!LocalListener()){
+            ShowTab(true);Pick(db.Feeds.First(f=>f.Nodes.Contains(Preferred)),db.Last);
+            if(!await UseNode(Preferred,false))return;
+        }
+        if(!video&&(active!=null||Preferred!=null)){
+            if(!File.Exists(HappApp)){Notice("Happ не найден.");return;}
+            if(!Confirm("Выбрать Happ вместо сервера DC и использовать его при восстановлении подключения?"))return;
+        }
+        changing=true;UpdateButtons();
+        Notice(video?"Открываю отдельное окно Edge…":"Проверяю Happ…");
+        try{
+            if(video)await Task.Run(()=>OpenYouTube(privateWindow));
+            else{
+                Node previousNode=active;
+                if(active!=null)await Task.Run(()=>DropDC());
+                try{
+                    await Task.Run(delegate {if(VerifiedProxy()!=null)OpenHapp(false);else ConnectHapp();});
+                }catch{
+                    if(previousNode!=null&&!IsUp("happ-tun"))try{StartDC(previousNode);}catch{}
+                    throw;
+                }
+                Remember(null);
+            }
+            Notice(video?"Вкладки отдельного окна используют прокси. Обычный профиль Edge сохранён.":"Выбран Happ. Проверь подключение в его окне.");
+        }catch(Exception e){Notice(e is InvalidOperationException||e is FileNotFoundException?e.Message:SafeMessage(e));}
+        finally{changing=false;Refresh();}
+    }
+    void BindServers(){
+        var canvas=Get<Canvas>("Waves");
+        for(int i=0;i<24;i++){
+            double y=97+i*3.1;
+            var line=new System.Windows.Shapes.Path{Stroke=Paint("#53D8BA"),Opacity=.09+.005*i,StrokeThickness=.8};
+            var curve=new System.Windows.Media.StreamGeometry();
+            using(var g=curve.Open()){
+                g.BeginFigure(new Point(-3,y-30*Math.Cos(i*.11)),false,false);
+                g.BezierTo(new Point(62,y+82),new Point(98,y-12),new Point(152,131),true,true);
+                g.BezierTo(new Point(225,166-4*i),new Point(238,24+5*i),new Point(305,106+2*i),true,true);
+            }
+            curve.Freeze();line.Data=curve;canvas.Children.Add(line);
+        }
+        try{db=ReadVault();}
+        catch{db=new Vault();locked=true;Notice("Не удалось открыть хранилище подписок. Запись отключена.");}
+        Get<Button>("TabServers").Click+=delegate {ShowTab(true);};
+        Get<Button>("TabSettings").Click+=delegate {ShowTab(false);};
+        Get<Button>("TabTests").Click+=delegate {ShowTab(false,true);};
+        Get<Button>("QuickZap").Click+=OnRun;
+        Get<Button>("ShortVideo").Click+=delegate {Media(true);};
+        Get<Button>("PrivateVideo").Click+=delegate {Media(true,true);};
+        Get<Button>("Switch").Click+=async delegate {await UseNode(Selected,false);};
+        Get<Button>("TestNode").Click+=async delegate {await UseNode(Selected,true);};
+        Get<Button>("Disconnect").Click+=async delegate {
+            if(hasConnection)Disconnect();
+            else if(Selected!=null)await UseNode(Selected,false);
+            else if(feed!=null&&feed.Nodes.Count==0)ImportFeed(true);
+            else if(feed!=null){Get<TextBox>("Search").Clear();Get<TextBox>("Search").Focus();}
+            else Get<TextBox>("InputLink").Focus();
+        };
+        Get<Button>("Provider").Click+=delegate {ChooseFeed();};
+        Get<Button>("ExpandImport").Click+=delegate {ShowImport(true);Get<TextBox>("InputLink").Focus();};
+        Get<Button>("CollapseImport").Click+=delegate {if(!changing)ShowImport(false);};
+        Get<Button>("Renew").Click+=delegate {ImportFeed(true);};
+        Get<Button>("RetryFeed").Click+=delegate {ImportFeed(true);};
+        Get<Button>("RemoveFeed").Click+=delegate {RemoveFeed();};
+        Get<Button>("Import").Click+=delegate {ImportFeed(false);};
+        var input=Get<TextBox>("InputLink");
+        Get<Button>("ShowLink").Click+=delegate{
+            ShowImport(true);
+            input.Text=feed.Source;
+            Get<CheckBox>("SecureLink").IsChecked=!feed.PlainLink;
+            input.CaretIndex=0;input.Focus();input.ScrollToHome();
+            Get<TextBlock>("ImportTitle").Text="Ссылка подписки";
+            Get<TextBlock>("ImportHint").Text="Повторное добавление того же адреса обновит список.";
+        };
+        input.TextChanged+=delegate {
+            Get<TextBlock>("LinkHint").Visibility=input.Text.Length==0?Visibility.Visible:Visibility.Collapsed;
+            ImportStatus("Ссылка видна целиком. Не публикуй её.",false);
+        };
+        input.ToolTip="HTTPS, Base64, JSON Xray, VLESS, VMess, Trojan, Shadowsocks, Hysteria 2 и TUIC";
+        window.PreviewKeyDown+=async delegate(object sender,KeyEventArgs e){
+            if(changing||busy)return;
+            if(Keyboard.Modifiers==ModifierKeys.Control&&(e.Key==Key.F||e.Key==Key.N)){
+                e.Handled=true;ShowTab(true);
+                if(e.Key==Key.N||feed==null){ShowImport(true);input.Focus();}
+                else{ShowImport(false);Get<TextBox>("Search").Focus();Get<TextBox>("Search").SelectAll();}
+            }else if(Get<Grid>("ServersPage").IsVisible){
+                if(e.Key==Key.Escape&&feed!=null){ShowImport(false);Get<TextBox>("Search").Clear();e.Handled=true;}
+                else if(e.Key==Key.Enter&&(Get<TextBox>("Search").IsFocused||Get<ListBox>("NodeList").IsKeyboardFocusWithin)){
+                    e.Handled=true;await UseNode(Selected,false);
+                }
+            }
+        };
+        input.PreviewKeyDown+=delegate(object sender,KeyEventArgs e){if(e.Key==Key.Enter && Keyboard.Modifiers!=ModifierKeys.Shift){ImportFeed(false);e.Handled=true;}};
+        Get<Button>("Paste").Click+=delegate {
+            try{
+                string pasted=Clipboard.GetText().Trim();
+                if(pasted.Length==0){ImportStatus("В буфере обмена нет текста.",true);return;}
+                input.Text=pasted;input.CaretIndex=0;input.Focus();input.ScrollToHome();
+                Notice("Нажми «Добавить» или Enter для импорта.");
+            }
+            catch{Notice("Не удалось прочитать буфер. Вставь ссылку через Ctrl+V.");}
+        };
+        var list=Get<ListBox>("NodeList");
+        list.SelectionChanged+=delegate {UpdateButtons();};
+        list.MouseDoubleClick+=async delegate(object sender,MouseButtonEventArgs e){
+            var source=e.OriginalSource as DependencyObject;
+            if(source!=null&&ItemsControl.ContainerFromElement(list,source) is ListBoxItem)await UseNode(Selected,false);
+        };
+        Get<TextBox>("Search").TextChanged+=delegate {FilterNodes(Selected==null?db.Last:Selected.Key);};
+        var toggle=Get<CheckBox>("WithZap");toggle.IsChecked=!File.Exists(NoZap);
+        toggle.Click+=delegate {
+            bool yes=toggle.IsChecked==true;
+            try{SetFlag(NoZap,!yes);Notice("Настройка применится при следующем подключении.");}
+            catch{toggle.IsChecked=!yes;Notice("Не удалось сохранить настройку.");}
+        };
+        ShowTab(true);
+        var preferred=Preferred;
+        Pick(db.Feeds.FirstOrDefault(f=>f.Nodes.Contains(preferred))??db.Feeds.FirstOrDefault(),db.Last);
+    }
+    void ShowPanel(){
+        window.Show();
+        if(window.WindowState==WindowState.Minimized)window.WindowState=WindowState.Normal;
+        window.Activate();
+    }
+    void SetupTray(){
+        tray=new Forms.NotifyIcon{Text="DC • Подключения",Icon=System.Drawing.Icon.ExtractAssociatedIcon(Exe)};
+        var menu=new Forms.ContextMenuStrip();
+        menu.Items.Add("Открыть DC",null,delegate {ShowPanel();});
+        menu.Items.Add("Выйти и отключить DC",null,delegate {if(!changing&&!busy){quitting=true;window.Close();}else ShowPanel();});
+        tray.ContextMenuStrip=menu;
+        tray.DoubleClick+=delegate {ShowPanel();};
+        tray.Visible=true;
+        window.Closing+=delegate(object s,CancelEventArgs e){
+            if(changing||busy){e.Cancel=true;Notice("Дождись завершения текущей операции.");}
+            else if(!quitting&&active!=null){e.Cancel=true;window.Hide();}
+        };
+        window.Closed+=delegate {tray.Visible=false;tray.Dispose();menu.Dispose();DropDC();};
+    }
+    async void Restore(string command){
+        if(command=="--youtube"){Media(true);return;}
+        if(command!="--start"&&command!=StartupArg)return;
+        if(changing||busy)return;
+        if(command=="--start"&&active!=null){
+            if(ProcessCount()==0)OnRun(null,null);
+        }else if(Linked&&Preferred!=null){
+            if(await UseNode(Preferred,false)&&command==StartupArg)window.Hide();
+        }else if(active==null&&!locked){
+            changing=true;UpdateButtons();
+            try{await Task.Run(()=>StartPair());}
+            catch(Exception e){Notice(SafeMessage(e));}
+            finally{changing=false;Refresh();}
+        }else if(ProcessCount()==0)OnRun(null,null);
+    }
+    static int RunPanel(string command){
+        bool first;
+        const string prefix=@"Local\DC.Selective.";
+        using(var mutex=new Mutex(true,prefix+"Panel",out first))
+        using(var show=new EventWaitHandle(false,EventResetMode.AutoReset,prefix+"Show"))
+        using(var video=new EventWaitHandle(false,EventResetMode.AutoReset,prefix+"Video"))
+        using(var start=new EventWaitHandle(false,EventResetMode.AutoReset,prefix+"Start")){
+            if(!first){
+                if(command=="--youtube")video.Set();
+                else if(command=="--start"||command==StartupArg)start.Set();
+                else show.Set();
+                return 0;
+            }
+            if(command!=""&&!File.Exists(StoreFile)){
+                if(command=="--youtube")OpenYouTube();else StartPair();
+                return 0;
+            }
+            var app=new Application();
+            var ui=new DCSettings();ui.LoadWindow();ui.SetupTray();
+            ui.timer.Tick+=delegate {
+                if(show.WaitOne(0))ui.ShowPanel();
+                if(video.WaitOne(0))ui.Media(true);
+                if(start.WaitOne(0))ui.Restore("--start");
+            };
+            ui.window.Loaded+=delegate {ui.Restore(command);};
+            ui.timer.Start();
+            return app.Run(ui.window);
+        }
+    }
+}

@@ -1,0 +1,21 @@
+# Без обработки Zapret. Если подключён VPN, его маршруты сохраняются.
+# По одному домену в строке, без https:// и без пути.
+# Поддомены учитываются. Для своего исключения убери знак # перед доменом.
+# example.org
+localhost
+local
+lan
+home.arpa
+# Общие имена ECH могут использоваться сразу многими разными сайтами.
+cloudflare-ech.com
+encryptedsni.com
+# ChatGPT и Codex. Поддомены входа, загрузок и WebSocket тоже исключены.
+chatgpt.com
+openai.com
+oaistatic.com
+oaiusercontent.com
+oaistatsig.com
+cdn.openaimerge.com
+chatgpt.livekit.cloud
+pornhub.com
+rt.pornhub.com

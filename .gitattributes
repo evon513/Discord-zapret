@@ -1,0 +1,8 @@
+# Preserve byte-for-byte identical checked-out files for SHA256SUMS.txt.
+* -text
+*.exe binary
+*.sys binary
+*.dll binary
+*.ico binary
+*.bin binary
+*.png binary

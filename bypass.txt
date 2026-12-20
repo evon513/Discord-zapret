@@ -1,0 +1,16 @@
+# Добавь сюда домены, для которых обход нужен сразу, без ожидания сбоев.
+# По одному домену в строке, без https:// и без пути. Поддомены учитываются.
+# YouTube, Discord и Telegram уже заданы в Discord.cmd.
+# Исключения из direct.txt имеют приоритет для веб-соединений.
+# Для своего правила замени example.org нужным доменом и убери знак #.
+# example.org
+
+# Dead by Daylight
+deadbydaylight.com
+bhvrdbd.com
+
+# Pornhub
+pornhub.com
+pornhub.org
+phncdn.com
+phprcdn.com
