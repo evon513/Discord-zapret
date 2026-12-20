@@ -9,6 +9,10 @@
 deadbydaylight.com
 bhvrdbd.com
 
+# Easy Anti-Cheat
+download.eac-cdn.com
+download-alt.easyanticheat.net
+
 # Pornhub
 pornhub.com
 pornhub.org

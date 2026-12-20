@@ -20,6 +20,7 @@
 !/tools/*.cs
 !/tools/Settings.xaml
 !/tools/build.cmd
+!/tools/test.ps1
 !/tools/dc.ico
 !/tools/DCSettings.exe
 !/tools/entry/

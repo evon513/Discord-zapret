@@ -7,11 +7,16 @@ using System.Text;
 using System.Security.Cryptography;
 using System.Web.Script.Serialization;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 using J=System.Collections.Generic.Dictionary<string,object>;
 
 sealed partial class DCSettings {
     public class Node : System.ComponentModel.INotifyPropertyChanged {
-        string lastProbe;
+        string lastProbe,tcp;
+        [ScriptIgnore] public string Tcp {
+            get{return tcp;}
+            set{tcp=value;var notify=PropertyChanged;if(notify!=null)notify(this,new System.ComponentModel.PropertyChangedEventArgs("Tcp"));}
+        }
         public event System.ComponentModel.PropertyChangedEventHandler PropertyChanged;
         [ScriptIgnore] public string LastProbe {
             get{return lastProbe;}
@@ -156,33 +161,158 @@ sealed partial class DCSettings {
         if(Flagged(headers,"x-hwid-max-devices-reached")||Flagged(headers,"x-hwid-limit"))throw new DeviceLimit();
         return false;
     }
+    // Resolve only the public host name, never the path, query, or device ID.
+    static IPAddress ReadDnsReply(string host,string body){
+        var root=Serializer().DeserializeObject(body) as J;
+        var question=First(At(root,"Question"));
+        if(S(root,"Status")!="0"||S(question,"type")!="1"||
+           !String.Equals(S(question,"name").TrimEnd('.'),host,StringComparison.OrdinalIgnoreCase))return null;
+        IPAddress first=null;
+        foreach(var answer in Arr(At(root,"Answer")).OfType<J>()){
+            if(S(answer,"type")!="1")continue;
+            IPAddress ip;
+            if(!IPAddress.TryParse(S(answer,"data"),out ip)||ip.AddressFamily!=System.Net.Sockets.AddressFamily.InterNetwork||!PublicAddress(ip))return null;
+            if(first==null)first=ip;
+        }
+        return first;
+    }
+    static IPAddress BackupAddress(string host){
+        foreach(string endpoint in new[]{"https://1.1.1.1/dns-query","https://8.8.8.8/resolve"}){
+            try{
+                var lookup=(HttpWebRequest)WebRequest.Create(endpoint+"?type=A&name="+Uri.EscapeDataString(host));
+                lookup.Accept="application/dns-json";lookup.AllowAutoRedirect=false;
+                lookup.Proxy=null;lookup.Timeout=4500;lookup.ReadWriteTimeout=4500;
+                using(var reply=(HttpWebResponse)lookup.GetResponse()){
+                    if(reply.StatusCode!=HttpStatusCode.OK)continue;
+                    using(var reader=new StreamReader(reply.GetResponseStream(),Encoding.UTF8)){
+                        var buf=new char[65537];
+                        int count=reader.ReadBlock(buf,0,buf.Length);
+                        if(count==buf.Length)continue;
+                        var ip=ReadDnsReply(host,new string(buf,0,count));
+                        if(ip!=null)return ip;
+                    }
+                }
+            }catch(WebException e){if(e.Response!=null)e.Response.Close();}
+            catch(IOException){}catch(ArgumentException){}catch(InvalidOperationException){}
+        }
+        throw new LocalError("Не удалось определить адрес "+host+" через Windows и резервный DNS. Проверь написание домена или попробуй другую сеть.");
+    }
+    static IPAddress ResolveFeedHost(string host,Func<string,Task<IPAddress[]>> resolve,Func<string,IPAddress> backup){
+        try{host=Hostname(host);}
+        catch(FormatException){throw new LocalError("Нужен адрес публичного сервера подписки.");}
+        IPAddress literal;
+        if(IPAddress.TryParse(host,out literal))return null;
+        IPAddress[] ips=null;
+        try{
+            var task=resolve(host);
+            if(Task.WhenAny(task,Task.Delay(3500)).GetAwaiter().GetResult()==task)
+                ips=task.GetAwaiter().GetResult();
+            else ObserveFailure(task);
+        }catch(System.Net.Sockets.SocketException){}
+        if(ips!=null&&ips.Length>0){
+            if(!ips.All(PublicAddress))throw new LocalError("Адрес подписки относится к локальной сети. Загрузка отменена.");
+            return null;
+        }
+        var ip=backup(host);
+        if(ip==null||!PublicAddress(ip))throw new LocalError("Резервный DNS не вернул публичный адрес.");
+        return ip;
+    }
+    static HttpWebRequest FeedRequest(Uri u,IPAddress backup){
+        if(backup==null)return (HttpWebRequest)WebRequest.Create(u);
+        // The numeric connection target avoids a second failed resolver lookup.
+        // HttpWebRequest.Host keeps TLS SNI and certificate validation on the original DNS name.
+        var dst=new UriBuilder(u){Host=backup.ToString()};
+        var request=(HttpWebRequest)WebRequest.Create(dst.Uri);
+        request.Host=u.IdnHost+(u.IsDefaultPort?"":":"+u.Port);
+        request.KeepAlive=false;request.ConnectionGroupName="DC-Feed-"+u.IdnHost;
+        return request;
+    }
+    static string NetworkFailure(WebException ex){
+        if(ex.Status==WebExceptionStatus.NameResolutionFailure)return "сбой DNS";
+        if(ex.Status==WebExceptionStatus.Timeout)return "тайм-аут";
+        if(ex.Status==WebExceptionStatus.TrustFailure)return "сертификат отклонён";
+        if(ex.Status==WebExceptionStatus.SecureChannelFailure)return "ошибка TLS";
+        for(Exception cause=ex;cause!=null;cause=cause.InnerException){
+            var socket=cause as System.Net.Sockets.SocketException;
+            if(socket==null)continue;
+            string reason;
+            switch(socket.SocketErrorCode){
+                case System.Net.Sockets.SocketError.ConnectionReset: reason="соединение сброшено";break;
+                case System.Net.Sockets.SocketError.ConnectionRefused: reason="отказ в соединении";break;
+                case System.Net.Sockets.SocketError.TimedOut: reason="тайм-аут";break;
+                case System.Net.Sockets.SocketError.NetworkUnreachable:
+                case System.Net.Sockets.SocketError.HostUnreachable: reason="узел недоступен";break;
+                default: reason="сбой сети";break;
+            }
+            return reason+" ("+socket.NativeErrorCode+")";
+        }
+        switch(ex.Status){
+            case WebExceptionStatus.ConnectFailure:return "нет соединения с сервером";
+            case WebExceptionStatus.ReceiveFailure:return "обрыв при получении данных";
+            case WebExceptionStatus.SendFailure:return "обрыв при отправке запроса";
+            case WebExceptionStatus.ConnectionClosed:return "сервер закрыл соединение";
+            default:return "сбой сети ("+ex.Status+")";
+        }
+    }
+    static HttpWebResponse SendFeedRequest(Uri u,IPAddress address,string proxy,bool sendDevice){
+        var r=FeedRequest(u,address);
+        r.Timeout=8500;r.ReadWriteTimeout=12000;r.AllowAutoRedirect=false;
+        r.AutomaticDecompression=DecompressionMethods.GZip|DecompressionMethods.Deflate;
+        r.UserAgent="DC/1.0.6 (Windows; Xray)";
+        r.KeepAlive=false;
+        r.Proxy=proxy==null?null:new WebProxy(proxy);
+        if(sendDevice){
+            r.Headers["x-hwid"]=SubscriptionDevice(u);
+            r.Headers["x-device-os"]="Windows";
+            r.Headers["x-device-model"]="DC Desktop";
+        }
+        try{return (HttpWebResponse)r.GetResponse();}
+        catch(WebException ex){
+            var response=ex.Response as HttpWebResponse;
+            if(response==null)throw;
+            return response;
+        }
+    }
+    static T TryFeedRoutes<T>(Uri uri,IPAddress initial,Func<IPAddress,string,T> send,
+                             Func<string,IPAddress> lookup,Func<string> activeProxy){
+        var failures=new List<string>();
+        IPAddress literal;
+        for(int step=0;step<3;step++){
+            string route="Напрямую",proxy=null;
+            var ip=initial;
+            if(step==1){
+                if(initial!=null){
+                    System.Threading.Thread.Sleep(450);
+                }else{
+                    if(IPAddress.TryParse(uri.IdnHost,out literal))continue;
+                    try{ip=lookup(uri.IdnHost);}
+                    catch(LocalError){failures.Add("Резервный DNS недоступен");continue;}
+                }
+                if(ip==null||!PublicAddress(ip))continue;
+                route=initial!=null?"Повтор":"Через IPv4";
+            }else if(step==2){
+                try{proxy=activeProxy();}catch{continue;}
+                if(String.IsNullOrEmpty(proxy))continue;
+                ip=null;
+                route=proxy==PanelProxy?"DC":"Happ";
+            }
+            try{return send(ip,proxy);}
+            catch(WebException ex){
+                if(ex.Response!=null||ex.Status==WebExceptionStatus.TrustFailure||
+                   ex.Status==WebExceptionStatus.SecureChannelFailure||ex.Status==WebExceptionStatus.ProtocolError)throw;
+                failures.Add(route+" — "+NetworkFailure(ex));
+            }
+        }
+        throw new LocalError(String.Join(". ",failures)+". Попробуй другую сеть или импорт из файла.");
+    }
     static string Download(string url,out string label){
         var u=new Uri(url);
         bool sendDevice=false;
         label=u.IdnHost;
         for(int i=0;i<=4;i++){
             if(u.Scheme!="https"||u.UserInfo.Length!=0||u.AbsoluteUri.Length>16384)throw new LocalError("Нужна HTTPS-ссылка без логина в адресе.");
-            IPAddress[] ips;
-            try{ips=Dns.GetHostAddresses(Hostname(u.IdnHost));}
-            catch(System.Net.Sockets.SocketException){throw new LocalError("DNS не нашёл адрес провайдера. Проверь домен и подключение.");}
-            catch(FormatException){throw new LocalError("Нужен адрес публичного сервера подписки.");}
-            if(ips.Length==0 || !ips.All(PublicAddress))throw new LocalError("Адрес подписки относится к локальной сети или недоступен.");
-            var r=(HttpWebRequest)WebRequest.Create(u);
-            r.Timeout=14000;r.ReadWriteTimeout=12000;r.AllowAutoRedirect=false;
-            r.AutomaticDecompression=DecompressionMethods.GZip|DecompressionMethods.Deflate;
-            r.UserAgent="DC/1.0 (Windows; Xray)";
-            r.Proxy=null;
-            if(sendDevice){
-                r.Headers["x-hwid"]=SubscriptionDevice(u);
-                r.Headers["x-device-os"]="Windows";
-                r.Headers["x-device-model"]="DC Desktop";
-            }
-            HttpWebResponse reply;
-            try{reply=(HttpWebResponse)r.GetResponse();}
-            catch(WebException ex){
-                reply=ex.Response as HttpWebResponse;
-                if(reply==null)throw;
-            }
+            var backup=ResolveFeedHost(u.IdnHost,Dns.GetHostAddressesAsync,BackupAddress);
+            var reply=TryFeedRoutes(u,backup,(ip,proxy)=>SendFeedRequest(u,ip,proxy,sendDevice),BackupAddress,VerifiedProxy);
             using(var response=reply){
                 int code=(int)response.StatusCode;
                 if(code>=300 && code<400){
@@ -417,6 +547,20 @@ sealed partial class DCSettings {
             throw new LocalError("В адресе есть пробелы или несколько ссылок. Вставь одну подписку.");
         return text;
     }
+    static Feed ImportLocalFile(string path){
+        try{
+            using(var file=File.OpenRead(path)){
+                if(file.Length>4194304)throw new LocalError("Список больше 4 МБ. Выбери файл меньшего размера.");
+                using(var reader=new StreamReader(file,new UTF8Encoding(false,true),true)){
+                    var data=reader.ReadToEnd().Trim();
+                    if(data.StartsWith("https://",StringComparison.OrdinalIgnoreCase)||data.StartsWith("happ://",StringComparison.OrdinalIgnoreCase))
+                        throw new LocalError("Файл содержит ссылку. Для офлайн-импорта нужен сам список серверов.");
+                    return ParseFeed(data,"Из файла",String.Empty);
+                }
+            }
+        }catch(LocalError){throw;}
+        catch{throw new LocalError("Не удалось прочитать файл. Выбери текстовый список серверов, Base64 или JSON Xray.");}
+    }
     static Feed Fetch(string value){
         try {
             string text=NormalizeLink(value),label="",source="";
@@ -435,8 +579,11 @@ sealed partial class DCSettings {
             using(var res=e.Response as HttpWebResponse){
                 if(res!=null)throw new LocalError("Провайдер вернул HTTP "+(int)res.StatusCode+". Проверь подписку и доступ с этого устройства.");
             }
-            throw new LocalError("Не удалось получить подписку. Проверь интернет, адрес и срок действия.");
+            if(e.Status==WebExceptionStatus.TrustFailure||e.Status==WebExceptionStatus.SecureChannelFailure)
+                throw new LocalError("Не удалось подтвердить защищённое соединение с провайдером. Проверь домен и время Windows.");
+            throw new LocalError("Загрузка подписки — "+NetworkFailure(e)+". Попробуй другую сеть.");
         }
+        catch(IOException){throw new LocalError("Передача списка прервалась. Повтори загрузку или выбери файл.");}
         catch(UriFormatException){throw new LocalError("Адрес неполный или некорректный. Скопируй ссылку целиком.");}
         catch{throw new LocalError("Не удалось прочитать список. Проверь формат подписки у провайдера.");}
     }

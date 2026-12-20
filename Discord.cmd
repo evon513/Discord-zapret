@@ -5,9 +5,11 @@ if "%~1"=="" if exist "%~dp0tools\DCSettings.exe" (
     start "" "%~dp0tools\DCSettings.exe" --start
     exit /b 0
 )
+set "managed="
+if /i "%~1"=="managed" set "managed=1"
 set "mode="
 if /i "%~1"=="check" set "mode=--dry-run"
-if not defined mode if /i not "%~1"=="filter" if not "%~1"=="" (
+if not defined managed if not defined mode if /i not "%~1"=="filter" if not "%~1"=="" (
     echo Usage: Discord.cmd [check]
     exit /b 2
 )
@@ -17,7 +19,7 @@ if not defined mode (
 )
 pushd "%~dp0tools\runtime\zapret" || (
     echo Missing folder: "%~dp0tools\runtime\zapret"
-    if not defined mode pause
+    if not defined managed if not defined mode pause
     exit /b 1
 )
 for %%F in (winws.exe WinDivert.dll WinDivert64.sys cygwin1.dll quic_initial_dbankcloud_ru.bin quic_initial_www_google_com.bin tls_clienthello_4pda_to.bin tls_clienthello_www_google_com.bin) do if not exist "%%F" (
@@ -40,10 +42,12 @@ for %%F in (bypass.txt direct.txt telegram-ips.txt) do if not exist "%~dp0%%F" (
 )
 rem Never allow an empty IP list to widen the native Telegram rule.
 "%SystemRoot%\System32\findstr.exe" /x /l /c:"149.154.160.0/20" "%~dp0telegram-ips.txt" >nul || (
+    if defined managed exit /b 24
     echo Invalid Telegram address list.
     goto failed
 )
 if not exist "%stateDir%\" mkdir "%stateDir%"
+if not exist "%stateDir%\" if defined managed exit /b 23
 if not exist "%stateDir%\" goto failed
 
 rem Named sites stay enabled even when the optional host lists are empty.
@@ -74,10 +78,12 @@ if defined mode (
     goto run
 )
 "%SystemRoot%\System32\fltmc.exe" >nul 2>&1 || (
+    if defined managed exit /b 21
     echo Нажми правой кнопкой на Discord.cmd и выбери «Запуск от имени администратора».
     goto failed
 )
 "%SystemRoot%\System32\tasklist.exe" /nh | "%SystemRoot%\System32\findstr.exe" /i /b /l /c:"winws.exe " /c:"winws2.exe " >nul && (
+    if defined managed exit /b 22
     echo Уже запущен другой экземпляр Zapret. Останови его перед запуском.
     goto failed
 )
@@ -106,6 +112,7 @@ rem Place the YouTube TCP profile before the general auto-hostlist profile.
 --filter-udp=443 --filter-l7=quic --hostlist-domains=%discord%,%youtube%,%telegram% %direct% %autoHosts% --dpi-desync-skip-nosni=1 --dpi-desync=fake --dpi-desync-repeats=6 --dpi-desync-fake-quic=quic_initial_www_google_com.bin
 rem Closing the managed process from Settings returns -1. Do not pause its console.
 if not defined mode if "%errorlevel%"=="-1" goto stopped
+if defined managed if not "%errorlevel%"=="0" exit /b 25
 if not "%errorlevel%"=="0" goto failed
 if defined mode (
     if "%learn%"=="1" if not exist "%stateDir%\auto.txt" (
@@ -120,5 +127,5 @@ exit /b 0
 
 :failed
 popd
-if not defined mode pause
+if not defined managed if not defined mode pause
 exit /b 1

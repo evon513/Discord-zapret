@@ -15,6 +15,8 @@ sealed partial class DCSettings {
     static readonly string NoZap=Path.Combine(StateDir,"no-zap-with-server.flag");
     Vault db;
     Feed feed;
+    CancellationTokenSource sweep;
+    bool byDelay;
     bool changing,locked,quitting;
     Forms.NotifyIcon tray;
     Node Selected {get {return Get<ListBox>("NodeList").SelectedItem as Node;}}
@@ -40,6 +42,9 @@ sealed partial class DCSettings {
         Get<Button>("Switch").IsEnabled=free&&node!=null&&node!=active;
         Get<Button>("Switch").Content=node==active&&active!=null?"Подключено":active==null?"Подключить":"Переключить";
         Get<Button>("TestNode").IsEnabled=free&&node!=null;
+        Get<Button>("ProbeAll").IsEnabled=sweep!=null?!sweep.IsCancellationRequested:free&&feed!=null&&feed.Nodes.Count>0;
+        Get<Button>("ProbeAll").Content=sweep==null?"Пинг всех":sweep.IsCancellationRequested?"Отмена…":"Отменить";
+        Get<Button>("SortDelay").IsEnabled=free;
         Get<Button>("Renew").IsEnabled=free&&feed!=null&&!String.IsNullOrEmpty(feed.Source);
         Get<Button>("RetryFeed").IsEnabled=Get<Button>("Renew").IsEnabled;
         Get<Button>("ShowLink").IsEnabled=Get<Button>("Renew").IsEnabled;
@@ -47,9 +52,10 @@ sealed partial class DCSettings {
         Get<Button>("RemoveFeed").IsEnabled=free&&feed!=null;
         Get<Button>("Provider").IsEnabled=free&&db.Feeds.Count>0;
         Get<Button>("Import").IsEnabled=free&&!locked;
+        Get<Button>("LoadFile").IsEnabled=free&&!locked;
         Get<Button>("Paste").IsEnabled=free&&!locked;
         Get<TextBox>("InputLink").IsEnabled=free&&!locked;
-        foreach(string name in new[]{"QuickZap","Run","ShortVideo","PrivateVideo","HappOpen","ExpandImport","CollapseImport"})Get<Button>(name).IsEnabled=free;
+        foreach(string name in new[]{"QuickZap","Run","ShortVideo","PrivateVideo","HappOpen","HappFind","HappBrowse","ExpandImport","CollapseImport"})Get<Button>(name).IsEnabled=free;
         Get<ProgressBar>("Progress").Visibility=free?Visibility.Collapsed:Visibility.Visible;
         var power=Get<Button>("Disconnect");
         power.IsEnabled=free&&(hasConnection||!locked);
@@ -58,33 +64,96 @@ sealed partial class DCSettings {
         power.ToolTip=action;
         System.Windows.Automation.AutomationProperties.SetName(power,action);
         if(!hasConnection)Get<TextBlock>("EngineHint").Text=node!=null?node.Name:limit?"Ожидание серверов":"Добавь сервер для подключения";
-        Get<ListBox>("NodeList").IsEnabled=!changing;
+        var list=Get<ListBox>("NodeList");
+        list.IsHitTestVisible=!changing||sweep!=null;
+        list.Focusable=!changing;
+        Get<Button>("TelegramProxy").IsEnabled=free&&active!=null&&tunnel==null;
         Get<TextBox>("Search").IsEnabled=!changing;
     }
     void RefreshServers(bool happ){
         if(db==null||changing)return;
-        if(active!=null && (core==null||tunnel==null||core.HasExited||tunnel.HasExited)){
+        if(active!=null && (core==null||core.HasExited||(tunnel!=null&&tunnel.HasExited))){
             DropDC();
             ShowPanel();
             Notice("Туннель DC остановлен. Проверь подключение и выбери сервер ещё раз.");
         }
+        bool proxyOnly=active!=null&&tunnel==null;
+        Get<Button>("TelegramProxy").Visibility=proxyOnly?Visibility.Visible:Visibility.Collapsed;
+        Get<TextBlock>("EngineHint").Visibility=proxyOnly?Visibility.Collapsed:Visibility.Visible;
         var state=Get<TextBlock>("EngineState");
         hasConnection=active!=null||happ||LocalListener();
-        state.Text=active!=null||happ?"Подключено":hasConnection?"Прокси включён":"Отключено";
+        state.Text=proxyOnly?"Только прокси":active!=null&&IsUp("dc-tun-v4")?"TUN IPv4":active!=null||happ?"Подключено":hasConnection?"Прокси включён":"Отключено";
         var power=Get<Button>("Disconnect");
         power.Background=Paint(hasConnection?"#6AE7C2":"#31404B");
         power.Foreground=Paint(hasConnection?"#0D2A25":"#DCE7F4");
         var hint=Get<TextBlock>("EngineHint");
-        if(hasConnection)hint.Text=active!=null?"DC   ·   "+active.Name:"Через Happ";
+        if(hasConnection)hint.Text=active!=null?tunnel==null?"SOCKS5  ·  127.0.0.1:17808":"DC   ·   "+active.Name:"Через Happ";
         Get<System.Windows.Controls.Canvas>("Waves").Opacity=hasConnection?1:.32;
         Get<Button>("QuickZap").Content=ProcessCount()>0?"Остановить":"Запустить";
         UpdateButtons();
+    }
+    static int DelayOf(Node n){
+        int ms;
+        return Int32.TryParse((n.LastProbe??"").Split(' ')[0],out ms)?ms:Int32.MaxValue;
+    }
+    static async Task ProbeTcp(Node node,CancellationToken token){
+        if(node.Sing){node.Tcp="UDP";return;}
+        try{
+            var timeout=Task.Delay(3200,token);
+            var dns=System.Net.Dns.GetHostAddressesAsync(node.Host);
+            if(await Task.WhenAny(dns,timeout)!=dns){ObserveFailure(dns);throw new TimeoutException();}
+            var ip=(await dns).Where(PublicAddress).OrderBy(a=>a.AddressFamily==System.Net.Sockets.AddressFamily.InterNetwork?0:1).First();
+            token.ThrowIfCancellationRequested();
+            using(var client=new System.Net.Sockets.TcpClient(ip.AddressFamily)){
+                var timer=System.Diagnostics.Stopwatch.StartNew();
+                var connect=client.ConnectAsync(ip,node.Port);
+                if(await Task.WhenAny(connect,timeout)!=connect){ObserveFailure(connect);throw new TimeoutException();}
+                await connect;
+                if(!token.IsCancellationRequested)node.Tcp="TCP "+timer.ElapsedMilliseconds+" мс";
+            }
+        }catch{if(!token.IsCancellationRequested)node.Tcp="TCP —";}
+    }
+    async Task MeasureFeed(Func<Node,int,CancellationToken,Task<string>> probe,bool tcp=false){
+        if(changing||busy||locked||feed==null||feed.Nodes.Count==0)return;
+        var pending=new Queue<Node>(feed.Nodes);
+        int total=pending.Count,done=0,ok=0;
+        sweep=new CancellationTokenSource();
+        var token=sweep.Token;
+        changing=true;
+        UpdateButtons();
+        Notice("Проверяю HTTPS через все серверы подписки…");
+        Func<int,Task> run=async lane=>{
+            while(pending.Count>0&&!token.IsCancellationRequested){
+                var node=pending.Dequeue();
+                var previous=node.LastProbe;
+                node.LastProbe="Проверка…";
+                string result;
+                try{result=(await probe(node,lane,token)).Split('·').Last().Trim();}
+                catch{result="Ошибка";}
+                if(token.IsCancellationRequested){node.LastProbe=previous;return;}
+                node.LastProbe=result;
+                if(DelayOf(node)!=Int32.MaxValue)ok++;
+                Notice("Проверено "+(++done)+" из "+total+"  ·  Ответили "+ok);
+            }
+        };
+        try{
+            if(tcp){
+                Notice("Измеряю TCP до серверов…");
+                for(int pos=0;pos<total&&!token.IsCancellationRequested;pos+=32)
+                    await Task.WhenAll(feed.Nodes.Skip(pos).Take(32).Select(n=>ProbeTcp(n,token)));
+                Notice("Проверяю HTTPS через серверы…");
+            }
+            await Task.WhenAll(Enumerable.Range(0,Math.Min(6,total)).Select(run));
+            if(byDelay)FilterNodes(Selected==null?null:Selected.Key);
+            Notice((token.IsCancellationRequested?"Остановлено. ":"")+"Проверено "+done+" из "+total+"  ·  Ответили "+ok+". Подключение сохранено.");
+        }finally{sweep.Dispose();sweep=null;changing=false;Refresh();}
     }
     void FilterNodes(string key){
         string query=Get<TextBox>("Search").Text.Trim();
         Get<TextBlock>("SearchHint").Visibility=query==""?Visibility.Visible:Visibility.Collapsed;
         var nodes=(feed==null?new List<Node>():feed.Nodes).Where(n=>(n.Name+" "+n.Protocol+" "+n.Detail).IndexOf(query,StringComparison.OrdinalIgnoreCase)>=0).ToArray();
         var list=Get<ListBox>("NodeList");
+        if(byDelay)nodes=nodes.OrderBy(DelayOf).ToArray();
         list.ItemsSource=nodes;
         list.SelectedItem=nodes.FirstOrDefault(n=>n.Key==key)??nodes.FirstOrDefault();
         if(list.SelectedItem!=null)list.ScrollIntoView(list.SelectedItem);
@@ -151,7 +220,7 @@ sealed partial class DCSettings {
             foreach(var n in next.Nodes){
                 var match=remaining.FirstOrDefault(x=>x.Config==n.Config&&x.Name==n.Name)??
                     remaining.FirstOrDefault(x=>x.Name==n.Name&&x.Protocol==n.Protocol&&x.Host==n.Host&&x.Port==n.Port);
-                if(match!=null){n.Key=match.Key;remaining.Remove(match);}
+                if(match!=null){n.Key=match.Key;if(n.Config==match.Config){n.LastProbe=match.LastProbe;n.Tcp=match.Tcp;}remaining.Remove(match);}
             }
             if(remaining.Any(n=>n.Key==db.Last))updated.Last=null;
             updated.Feeds[updated.Feeds.IndexOf(old)]=next;
@@ -169,26 +238,26 @@ sealed partial class DCSettings {
         status.Text=message;
         status.Foreground=Paint(error?"#FFB49D":"#9DA9BA");
     }
-    async void ImportFeed(bool update){
+    async void ImportFeed(bool update,string localFile=null){
         if(locked||changing||busy)return;
         var input=Get<TextBox>("InputLink");
         string link=update?feed.Source:input.Text;
         bool plain=update?feed.PlainLink:Get<CheckBox>("SecureLink").IsChecked!=true;
-        if(String.IsNullOrWhiteSpace(link)){ImportStatus("Вставь ссылку на подписку или данные сервера.",true);input.Focus();return;}
-        if(!update)ImportStatus("Проверяю ссылку…",false);
+        if(localFile==null&&String.IsNullOrWhiteSpace(link)){ImportStatus("Вставь ссылку на подписку или данные сервера.",true);input.Focus();return;}
+        if(!update)ImportStatus(localFile==null?"Проверяю ссылку…":"Читаю файл…",false);
         changing=true;UpdateButtons();Notice("Читаю список серверов…");
         try{
-            var next=await Task.Run(()=>Fetch(link));
+            var next=await Task.Run(()=>localFile==null?Fetch(link):ImportLocalFile(localFile));
             next.PlainLink=plain&&!String.IsNullOrEmpty(next.Source);
             StoreFeed(next);
             if(!update)input.Clear();
             if(next.Nodes.Count==0){Notice("Провайдер не выдал серверы. Ссылка сохранена для повторной загрузки.");return;}
-            Notice("Загружено серверов — "+next.Nodes.Count+". "+(active==null?"Выбери сервер и нажми «Подключить».":"Для применения новых параметров нажми «Переключить»."));
+            Notice((update?"Подписка обновлена. Серверов — ":"Загружено серверов — ")+next.Nodes.Count+". "+(active==null?"Выбери сервер и нажми «Подключить».":"Для применения новых параметров нажми «Переключить»."));
         }catch(Exception e){
             if(update)Notice(SafeMessage(e));
             else{
                 ImportStatus(SafeMessage(e),true);
-                Notice("Подписка не добавлена. Можно исправить ссылку прямо в поле.");
+                Notice("Нажми на сообщение об ошибке, чтобы скопировать его без ссылки.");
             }
         }
         finally{changing=false;Refresh();}
@@ -213,7 +282,9 @@ sealed partial class DCSettings {
         bool connected=false;
         target.LastProbe="Проверка…";
         try{
-            string result=await Task.Run(()=>TestNode(target));
+            var check=Task.Run(()=>TestNode(target));
+            await ProbeTcp(target,CancellationToken.None);
+            string result=await check;
             target.LastProbe=result.Split('·').Last().Trim();
             if(testOnly){Notice("Ответ через "+Clean(target.Name,36)+" — "+result+". Текущий маршрут сохранён.");return true;}
             bool replaceHapp=IsUp("happ-tun")||LocalListener();
@@ -221,10 +292,24 @@ sealed partial class DCSettings {
                 Notice("Сервер проверен. Текущее подключение сохранено.");return false;
             }
             Notice("Подключаю сервер. Подтверди запрос Windows…");
-            await Task.Run(()=>SwitchNode(target,replaceHapp));
+            TunError failed=null;
+            try{await Task.Run(()=>SwitchNode(target,replaceHapp));}
+            catch(TunError error){failed=error;}
+            if(failed!=null&&active==null&&!replaceHapp&&Confirm(failed.Message+"\n\nПопробовать запасной TUN? Будет создан отдельный адаптер с меньшим MTU. Через него пойдёт только IPv4, IPv6 может идти напрямую. Windows снова запросит права.")){
+                Notice("Запускаю запасной TUN IPv4…");
+                try{await Task.Run(()=>SwitchNode(target,false,true));failed=null;}
+                catch(TunError retry){failed=retry;}
+            }
+            if(failed!=null){
+                if(active!=null||replaceHapp||!Confirm(failed.Message+"\n\nЗапустить только локальный прокси? Отдельные окна браузера DC будут работать через сервер. Игра и другие приложения автоматически не переключатся."))throw failed;
+                core=await Task.Run(()=>StartNode(target,HttpDC));
+                active=target;
+                Notice(failed.Message+" Только прокси. Нажми «Подключить Telegram» и подтверди в клиенте.");
+                return true;
+            }
             connected=true;
             Remember(target.Key);
-            Notice("Подключено. При закрытии окна DC останется в трее.");
+            Notice(IsUp("dc-tun-v4")?"Запасной TUN подключён. IPv6 может идти напрямую.":"Подключено. При закрытии окна DC останется в трее.");
             if(!File.Exists(NoZap)&&ProcessCount()==0){
                 try{using(Launch(false)){}}
                 catch{Notice("Сервер подключён. Для запуска Zapret нажми «Запустить» рядом с его названием.");}
@@ -253,8 +338,12 @@ sealed partial class DCSettings {
             ShowTab(true);Pick(db.Feeds.First(f=>f.Nodes.Contains(Preferred)),db.Last);
             if(!await UseNode(Preferred,false))return;
         }
+        if(!video){
+            if(!File.Exists(HappApp)&&!ChooseHapp(false))return;
+            ShowHappPath();
+        }
         if(!video&&(active!=null||Preferred!=null)){
-            if(!File.Exists(HappApp)){Notice("Happ не найден.");return;}
+
             if(!Confirm("Выбрать Happ вместо сервера DC и использовать его при восстановлении подключения?"))return;
         }
         changing=true;UpdateButtons();
@@ -299,6 +388,23 @@ sealed partial class DCSettings {
         Get<Button>("PrivateVideo").Click+=delegate {Media(true,true);};
         Get<Button>("Switch").Click+=async delegate {await UseNode(Selected,false);};
         Get<Button>("TestNode").Click+=async delegate {await UseNode(Selected,true);};
+        Get<Button>("TelegramProxy").Click+=delegate{
+            if(changing||busy||active==null||tunnel!=null)return;
+            try{
+                if(core==null||core.HasExited||PortOwner(SocksDC)!=core.Id)throw new LocalError("Прокси DC недоступен. Переподключись.");
+                using(System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("tg://socks?server=127.0.0.1&port="+SocksDC){UseShellExecute=true})){}
+                Notice("Подтверди SOCKS5 в Telegram. После отключения DC выключи прокси в Telegram.");
+            }catch{Notice("В Telegram выбери SOCKS5, адрес 127.0.0.1, порт 17808, без логина и пароля.");}
+        };
+        Get<Button>("ProbeAll").Click+=async delegate {
+            if(sweep!=null){sweep.Cancel();UpdateButtons();return;}
+            await MeasureFeed((node,lane,token)=>Task.Run(()=>TestNode(node,lane,token),token),true);
+        };
+        Get<Button>("SortDelay").Click+=delegate{
+            byDelay=!byDelay;
+            Get<Button>("SortDelay").Content=byDelay?"По списку":"По пингу ↑";
+            FilterNodes(Selected==null?null:Selected.Key);
+        };
         Get<Button>("Disconnect").Click+=async delegate {
             if(hasConnection)Disconnect();
             else if(Selected!=null)await UseNode(Selected,false);
@@ -313,6 +419,20 @@ sealed partial class DCSettings {
         Get<Button>("RetryFeed").Click+=delegate {ImportFeed(true);};
         Get<Button>("RemoveFeed").Click+=delegate {RemoveFeed();};
         Get<Button>("Import").Click+=delegate {ImportFeed(false);};
+        Get<Button>("LoadFile").Click+=delegate {
+            if(changing||busy||locked)return;
+            var picker=new Microsoft.Win32.OpenFileDialog{
+                Title="Выбери список серверов",Filter="Подписки и конфигурации|*.txt;*.json;*.conf;*.b64;*.base64|Все файлы|*.*",CheckFileExists=true};
+            if(picker.ShowDialog(window)==true)ImportFeed(false,picker.FileName);
+        };
+        Get<TextBlock>("ImportStatus").MouseLeftButtonUp+=delegate {
+            try{
+                var message=Get<TextBlock>("ImportStatus").Text;
+                if(message.Contains("://"))return;
+                Clipboard.SetText(message);
+                Notice("Сообщение скопировано. Ссылка не включена.");
+            }catch{Notice("Не удалось скопировать сообщение.");}
+        };
         var input=Get<TextBox>("InputLink");
         Get<Button>("ShowLink").Click+=delegate{
             ShowImport(true);
@@ -334,6 +454,7 @@ sealed partial class DCSettings {
                 if(e.Key==Key.N||feed==null){ShowImport(true);input.Focus();}
                 else{ShowImport(false);Get<TextBox>("Search").Focus();Get<TextBox>("Search").SelectAll();}
             }else if(Get<Grid>("ServersPage").IsVisible){
+                if(e.Key==Key.F5&&!e.IsRepeat&&Get<Grid>("ServerList").IsVisible&&Get<Button>("Renew").IsEnabled){e.Handled=true;ImportFeed(true);return;}
                 if(e.Key==Key.Escape&&feed!=null){ShowImport(false);Get<TextBox>("Search").Clear();e.Handled=true;}
                 else if(e.Key==Key.Enter&&(Get<TextBox>("Search").IsFocused||Get<ListBox>("NodeList").IsKeyboardFocusWithin)){
                     e.Handled=true;await UseNode(Selected,false);

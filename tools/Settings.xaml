@@ -115,6 +115,7 @@
        </Viewbox>
        <StackPanel Grid.Row="1" Margin="0,2,0,2">
         <TextBlock Name="EngineState" TextAlignment="Center" FontWeight="SemiBold" FontSize="22" TextTrimming="CharacterEllipsis"/>
+        <Button Name="TelegramProxy" Content="Подключить Telegram" Visibility="Collapsed" FontSize="13" Padding="6,4" Margin="0,3,0,0" ToolTip="SOCKS5 127.0.0.1:17808. После отключения DC выключи прокси в Telegram."/>
         <TextBlock Name="EngineHint" TextAlignment="Center" Foreground="#B4C3CF" FontSize="13" Margin="0,5,0,0" TextTrimming="CharacterEllipsis"/>
        </StackPanel>
       </Grid>
@@ -141,7 +142,7 @@
        <TextBlock Text="Серверы" Style="{StaticResource Caption}" VerticalAlignment="Center"/></DockPanel>
       <DockPanel Grid.Row="1" Margin="0,12,0,10">
        <Button DockPanel.Dock="Right" Name="RemoveFeed" Style="{StaticResource Ghost}" ToolTip="Удалить подписку" AutomationProperties.Name="Удалить подписку"><Path Stroke="#AFBBCB" StrokeThickness="1.5" StrokeLineJoin="Round" Data="M0 4 H18 M6 4 V1 H12 V4 M3 4 L4 18 H14 L15 4 M7 8 V14 M11 8 V14"/></Button>
-       <Button DockPanel.Dock="Right" Name="Renew" Style="{StaticResource Ghost}" ToolTip="Обновить подписку" AutomationProperties.Name="Обновить подписку"><Path Stroke="#AFBBCB" StrokeThickness="1.6" StrokeLineJoin="Round" Data="M17 7 A8 8 0 1 0 17 12 M17 1 V7 H11"/></Button>
+       <Button DockPanel.Dock="Right" Name="Renew" Style="{StaticResource Ghost}" ToolTip="Обновить подписку (F5)" FontSize="13" Foreground="#68E2C3" Content="Обновить"/>
        <Button DockPanel.Dock="Right" Name="ShowLink" Style="{StaticResource Ghost}" ToolTip="Показать ссылку подписки" Content="Ссылка" FontSize="13"/>
        <Button Name="Provider" ToolTip="Выбрать подписку" Padding="8,7" Margin="0,0,7,0" Background="#202731"/>
       </DockPanel>
@@ -157,12 +158,13 @@
        <ListBox.ItemTemplate><DataTemplate><DockPanel>
         <Border DockPanel.Dock="Right" Background="#16AFC6D6" CornerRadius="5" Padding="8,4" Margin="12,0,0,0" VerticalAlignment="Center">
          <TextBlock Text="{Binding Kind}" Foreground="#B4C6D8" FontSize="11" FontWeight="SemiBold"/></Border>
-        <TextBlock DockPanel.Dock="Right" FontSize="12" Margin="6,0,0,0" VerticalAlignment="Center" Text="{Binding LastProbe}" ToolTip="Последняя проверка HTTPS за этот сеанс">
+        <StackPanel DockPanel.Dock="Right" VerticalAlignment="Center" HorizontalAlignment="Right"><TextBlock HorizontalAlignment="Right" FontSize="12" Margin="6,0,0,0" Text="{Binding LastProbe}" ToolTip="Последняя проверка HTTPS за этот сеанс">
          <TextBlock.Style><Style TargetType="TextBlock">
           <Setter Property="Foreground" Value="#77E6C6"/>
           <Style.Triggers><DataTrigger Binding="{Binding LastProbe}" Value="Ошибка"><Setter Property="Foreground" Value="#FFB49D"/></DataTrigger></Style.Triggers>
          </Style></TextBlock.Style>
         </TextBlock>
+        <TextBlock Text="{Binding Tcp}" FontSize="11" Foreground="#A1ADBF" HorizontalAlignment="Right" ToolTip="TCP до узла. Выше — время ответа HTTPS через него."/></StackPanel>
         <StackPanel><TextBlock Text="{Binding Name}" FontWeight="SemiBold" ToolTip="{Binding Name}" TextTrimming="CharacterEllipsis"/>
          <TextBlock Text="{Binding Detail}" Foreground="#A1ADBF" FontSize="12" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/></StackPanel>
        </DockPanel></DataTemplate></ListBox.ItemTemplate>
@@ -176,9 +178,9 @@
        <Button Name="RetryFeed" Content="Загрузить серверы" Style="{StaticResource Primary}" HorizontalAlignment="Center"/>
       </StackPanel>
       <StackPanel Name="ListActions" Grid.Row="4">
-       <TextBlock Name="FeedHint" Foreground="{StaticResource Hint}" FontSize="12" Margin="2,9,0,10" TextTrimming="CharacterEllipsis"/>
+       <DockPanel><Button DockPanel.Dock="Right" Name="SortDelay" Content="По пингу ↑" FontSize="12" Style="{StaticResource Ghost}" ToolTip="Сортировать по времени ответа HTTPS"/><TextBlock Name="FeedHint" Foreground="{StaticResource Hint}" FontSize="12" Margin="2,9,0,10" TextTrimming="CharacterEllipsis"/></DockPanel>
        <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="10"/><ColumnDefinition/></Grid.ColumnDefinitions>
-        <Button Name="TestNode" Content="Проверить" ToolTip="Проверить HTTPS без смены сервера"/>
+        <UniformGrid Columns="2"><Button Name="TestNode" Content="Пинг" Padding="4,9" Margin="0,0,4,0" ToolTip="Время ответа HTTPS через выбранный сервер"/><Button Name="ProbeAll" Content="Пинг всех" Margin="4,0,0,0" Padding="3,9" ToolTip="Параллельная проверка TCP и HTTPS без переключения сервера"/></UniformGrid>
         <Button Grid.Column="2" Name="Switch" Style="{StaticResource Primary}" Content="Подключить"/>
        </Grid>
       </StackPanel>
@@ -199,12 +201,15 @@
           <TextBlock Name="LinkHint" Text="Ссылка на подписку" Margin="2,0" VerticalAlignment="Center" Foreground="#8896A9" IsHitTestVisible="False"/></Grid>
         </DockPanel>
        </Border>
-       <Button Name="Import" Style="{StaticResource Primary}" Content="Добавить" Height="43" Margin="0,12,0,0"/>
+       <DockPanel Height="43" Margin="0,12,0,0">
+        <Button Name="LoadFile" Content="Из файла" DockPanel.Dock="Right" Margin="9,0,0,0" ToolTip="Импорт списка серверов, Base64 или JSON Xray без обращения к провайдеру"/>
+        <Button Name="Import" Style="{StaticResource Primary}" Content="Добавить"/>
+       </DockPanel>
        <DockPanel Margin="0,11,0,0" LastChildFill="True">
         <CheckBox DockPanel.Dock="Right" Name="SecureLink" AutomationProperties.Name="Шифровать адрес на диске"/>
         <TextBlock VerticalAlignment="Center" Foreground="{StaticResource Hint}" FontSize="13" Text="Шифровать ссылку на диске"/>
        </DockPanel>
-       <TextBlock Name="ImportStatus" TextWrapping="Wrap" TextAlignment="Center" Margin="0,10,0,0" Foreground="{StaticResource Hint}" FontSize="13" Text="Ссылка видна целиком. Не публикуй её."/>
+       <TextBlock Name="ImportStatus" TextWrapping="Wrap" TextAlignment="Center" Margin="0,10,0,0" Foreground="{StaticResource Hint}" FontSize="13" Text="Ссылка видна целиком. Не публикуй её." ToolTip="Нажми, чтобы скопировать только сообщение без ссылки." Cursor="Hand"/>
        <Button Name="CollapseImport" Style="{StaticResource Ghost}" Margin="0,10,0,0" Content="Вернуться к списку"/>
       </StackPanel>
      </Border>
@@ -224,7 +229,9 @@
       <TextBlock Text="Маршруты" Style="{StaticResource Caption}"/>
       <TextBlock Margin="0,14,0,0" TextWrapping="Wrap" Text="Сервер DC" FontWeight="SemiBold"/><TextBlock Style="{StaticResource Small}" Text="Telegram, ChatGPT, Codex и Dead by Daylight. Для игры нужен сервер с поддержкой UDP."/>
       <TextBlock Margin="0,14,0,0" Text="Остальные приложения" FontWeight="SemiBold"/><TextBlock Style="{StaticResource Small}" Text="Напрямую. Окна YouTube и Pornhub используют прокси."/>
-      <Button Name="HappOpen" Margin="0,14,0,0" Content="Открыть Happ"/>
+      <TextBlock Name="HappPath" Margin="0,10,0,0" FontSize="12" Foreground="{StaticResource Hint}" TextTrimming="CharacterEllipsis"/>
+      <UniformGrid Columns="2" Margin="0,8,0,0"><Button Name="HappFind" Margin="0,0,4,0" Content="Найти Happ" ToolTip="Найти запущенный Happ"/><Button Name="HappBrowse" Margin="4,0,0,0" Content="Указать путь…"/></UniformGrid>
+      <Button Name="HappOpen" Margin="0,8,0,0" Content="Открыть Happ"/>
      </StackPanel></Border>
     </StackPanel>
     <StackPanel Grid.Column="2">

@@ -40,9 +40,10 @@ sealed partial class DCSettings {
     const string ShortcutName = "DC Zapret.lnk";
     const string Marker = "--comment=DC-Selective-v1";
     const string StartupArg = "--startup";
-    const int GameIndex=4;
-    static readonly string[] Names = { "YouTube", "Discord", "Telegram Web", "ChatGPT", "Dead by Daylight" };
-    static readonly string[] Addresses = { "https://www.youtube.com/generate_204", "https://discord.com/api/v10/gateway", "https://web.telegram.org/", "https://chatgpt.com/", "https://steam.live.bhvrdbd.com/" };
+    const int GameIndex=4,EacIndex=5;
+    const string EacBackup="https://download-alt.easyanticheat.net/";
+    static readonly string[] Names = { "YouTube", "Discord", "Telegram Web · сайт", "ChatGPT", "Dead by Daylight", "Easy Anti-Cheat" };
+    static readonly string[] Addresses = { "https://www.youtube.com/generate_204", "https://discord.com/api/v10/gateway", "https://web.telegram.org/", "https://chatgpt.com/", "https://steam.live.bhvrdbd.com/", "https://download.eac-cdn.com/" };
     Window window;
     DispatcherTimer timer = new DispatcherTimer();
     TextBlock[] responses = new TextBlock[Names.Length];
@@ -152,10 +153,29 @@ sealed partial class DCSettings {
             default: return "Не удалось остановить Zapret (код "+code+"). Нажми Ctrl+C в окне Discord.cmd.";
         }
     }
+    static void CheckZapFiles(string root){
+        foreach(var name in new[]{"Discord.cmd","telegram-ips.txt","direct.txt","bypass.txt"})
+            if(!File.Exists(Path.Combine(root,name)))throw new LocalError("Нет "+name+". Распакуй ZIP целиком.");
+        foreach(var name in new[]{"winws.exe","WinDivert.dll","WinDivert64.sys","cygwin1.dll","quic_initial_dbankcloud_ru.bin","quic_initial_www_google_com.bin","tls_clienthello_4pda_to.bin","tls_clienthello_www_google_com.bin"}){
+            var file=new FileInfo(Path.Combine(root,@"tools\runtime\zapret",name));
+            if(!file.Exists||file.Length==0)throw new LocalError("Отсутствует или пуст "+name+". Проверь распаковку и журнал защиты Windows.");
+        }
+    }
+    static string ZapFailure(int code){
+        switch(code){
+            case 21:return "Zapret не получил права администратора. Подтверди запрос Windows.";
+            case 22:return "Уже запущен другой экземпляр Zapret.";
+            case 23:return "Не удалось создать папку DC-Zapret в профиле Windows.";
+            case 24:return "Повреждён telegram-ips.txt. Распакуй ZIP целиком.";
+            case 25:return "winws не запустился. Проверь журнал защиты Windows и доступность драйвера WinDivert.";
+            default:return "Zapret завершился с кодом "+code+". Проверь распаковку и запусти Discord.cmd check.";
+        }
+    }
     static Process Launch(bool stop) {
+        if(!stop)CheckZapFiles(Root);
         if(!stop && (!File.Exists(Launcher) || !File.Exists(Winws)))
             throw new FileNotFoundException(@"Проверь наличие Discord.cmd и папки tools\runtime\zapret.");
-        var start=new ProcessStartInfo(stop ? Exe : Launcher, stop ? "--stop" : "filter") {
+        var start=new ProcessStartInfo(stop ? Exe : Path.Combine(Environment.SystemDirectory,"cmd.exe"), stop ? "--stop" : @"/d /v:off /c .\Discord.cmd managed") {
             WorkingDirectory=Root,UseShellExecute=true,Verb="runas",
             WindowStyle=stop ? ProcessWindowStyle.Normal : ProcessWindowStyle.Minimized
         };
@@ -174,11 +194,11 @@ sealed partial class DCSettings {
             var up=NetworkInterface.GetAllNetworkInterfaces().Where(n=>n.OperationalStatus==OperationalStatus.Up).ToArray();
             links=String.Join(",",up.Select(n=>n.Id).OrderBy(id=>id));
             tunnel=up.Any(n=>String.Equals(n.Name,"happ-tun",StringComparison.OrdinalIgnoreCase));
-            state=up.Any(n=>n.Name=="dc-tun")?"Туннель DC включён":tunnel ? "Туннель Happ включён" : "Туннель выключен";
+            state=up.Any(n=>n.Name=="dc-tun-v4")?"TUN DC · только IPv4":up.Any(n=>n.Name=="dc-tun")?"Туннель DC включён":tunnel ? "Туннель Happ включён" : "Туннель выключен";
         } catch(NetworkInformationException) {}
         RefreshHapp(tunnel);RefreshServers(tunnel);
         var winws=ProcessKey("winws")+" "+ProcessKey("winws2");
-        string key=links+"|"+state+"|"+ProcessKey("xray")+"|"+winws+"|"+LocalListener()+"|"+LocalPort;
+        string key=links+"|"+state+"|"+ProcessKey("xray")+"|"+ProcessKey("sing-box")+"|"+winws+"|"+LocalListener()+"|"+LocalPort;
         if(key==lastNetwork) return;
         Get<TextBlock>("RouteInfo").Text=state+"   ·   "+(winws.Trim().Length>0 ? "Zapret работает" : "Zapret выключен");
         if(lastNetwork!=null) {
@@ -217,9 +237,9 @@ sealed partial class DCSettings {
                     int result=await Task.Run(delegate {proc.WaitForExit();return proc.ExitCode;});
                     Notice(StopMessage(result));
                 } else {
-                    for(int i=0;i<30 && ProcessCount()==0;i++) await Task.Delay(200);
+                    for(int i=0;i<30 && !proc.HasExited && ProcessCount()==0;i++) await Task.Delay(200);
                     await Task.Delay(650);
-                    Notice(ProcessCount()>0 ? "Zapret работает." : "Проверь окно Discord.cmd. Запуск не подтверждён.");
+                    Notice(ProcessCount()>0 ? "Zapret работает." : proc.HasExited?ZapFailure(proc.ExitCode):"Windows ещё запускает Zapret. Проверь окно Discord.cmd.");
                 }
             }
         } catch(Win32Exception e) {
@@ -227,9 +247,19 @@ sealed partial class DCSettings {
         } catch(Exception e) { Notice(e.Message); }
         finally { busy=false;Get<Button>("Run").IsEnabled=true;Refresh(); }
     }
-    static string ProbeOnce(int i,string proxy=null) {
+    static string ProbeOnce(int i,string proxy=null,System.Threading.CancellationToken token=default(System.Threading.CancellationToken)) {
+        token.ThrowIfCancellationRequested();
+        if(i==EacIndex){
+            var main=ProbeUrl(Addresses[i],null,token);
+            if(main.StartsWith("200 "))return main;
+            var backup=ProbeUrl(EacBackup,null,token);
+            return backup.StartsWith("200 ")?backup+" (резерв)":main+" / "+backup;
+        }
+        return ProbeUrl(Addresses[i],proxy,token);
+    }
+    static string ProbeUrl(string url,string proxy,System.Threading.CancellationToken token){
         var clock=Stopwatch.StartNew();
-        var req=(HttpWebRequest)WebRequest.Create(Addresses[i]);
+        var req=(HttpWebRequest)WebRequest.Create(url);
         req.Proxy=proxy==null ? null : new WebProxy(proxy);
         req.Method="GET";
         req.AllowAutoRedirect=false;
@@ -237,8 +267,15 @@ sealed partial class DCSettings {
         req.Timeout=7500;
         req.ReadWriteTimeout=7500;
         req.KeepAlive=false;
+        using(token.Register(req.Abort))
         try {
             using(var response=(HttpWebResponse)req.GetResponse()) {
+                if((url==Addresses[EacIndex]||url==EacBackup)&&response.StatusCode==HttpStatusCode.OK){
+                    using(var body=new StreamReader(response.GetResponseStream())){
+                        var chars=new char[64];
+                        if(new string(chars,0,body.ReadBlock(chars,0,chars.Length)).Trim()!="200 - HTTP OK")return "Другой ответ";
+                    }
+                }
                 return (int)response.StatusCode+"  ·  "+clock.ElapsedMilliseconds+" мс";
             }
         } catch(WebException e) {
@@ -285,7 +322,7 @@ sealed partial class DCSettings {
         try {
             result=await Task.Run(()=>ProbeOnce(index,proxy));
             if(version!=networkVersion) return;
-            if(Retryable(result)) {
+            if(index!=EacIndex&&Retryable(result)) {
                 first=result;
                 responses[index].Text="Повтор…";
                 await Task.Delay(600);
@@ -295,8 +332,8 @@ sealed partial class DCSettings {
         } catch {result="Ошибка";}
         if(version!=networkVersion) return;
         responses[index].Text=result;
-        responses[index].ToolTip=(proxy==null?"Системный маршрут":proxy==PanelProxy?"Прокси DC":"Прокси Happ")+"\n"+Addresses[index]+"\n"+(first==null ? "Ответ: "+result : "Первая попытка: "+first+"\nПовтор: "+result);
-        responses[index].Foreground=Paint(result.StartsWith("2") ? "#55E2BD" : "#FFC18E");
+        responses[index].ToolTip=(proxy==null?"Системный маршрут":proxy==PanelProxy?"Прокси DC":"Прокси Happ")+"\n"+Addresses[index]+(index==EacIndex?"\n"+EacBackup:"")+"\n"+(first==null ? "Ответ: "+result : "Первая попытка: "+first+"\nПовтор: "+result);
+        responses[index].Foreground=Paint(result.StartsWith(index==EacIndex?"200 ":"2") ? "#55E2BD" : "#FFC18E");
     }
     async void OnTest(object sender, RoutedEventArgs args) {
         var button=Get<Button>("Test");
@@ -306,10 +343,10 @@ sealed partial class DCSettings {
             int version=networkVersion;
             string proxy=await Task.Run(()=>VerifiedProxy());
             if(version!=networkVersion) return;
-            Get<TextBlock>("RouteInfo").Text=proxy!=null?"Discord — напрямую. Остальные сайты — через прокси. Для игры сравниваем оба маршрута.":"Все проверки через системный маршрут. Прокси недоступен.";
+            Get<TextBlock>("RouteInfo").Text=active!=null&&tunnel==null?"Только прокси. Telegram Web проверяет сайт. Для клиента нажми «Подключить Telegram».":proxy!=null?"Discord — напрямую. Остальные сайты — через прокси. Для игры сравниваем оба маршрута.":"Все проверки через системный маршрут. Прокси недоступен.";
             foreach(var t in responses) {t.Text="Запрос…";t.Foreground=Paint("#ABB7C9");t.ToolTip=null;}
             Get<TextBlock>("TestInfo").Text="При тайм-ауте запрос повторится один раз.";
-            await Task.WhenAll(Enumerable.Range(0,responses.Length).Select(i=>ProbeOne(i,version,i==1?null:proxy)));
+            await Task.WhenAll(Enumerable.Range(0,responses.Length).Select(i=>ProbeOne(i,version,i==1||i==EacIndex?null:proxy)));
             RefreshNetwork();
             if(version==networkVersion) {
                 var results=responses.Select(t=>t.Text).ToArray();
@@ -318,6 +355,8 @@ sealed partial class DCSettings {
                     hint="Проверь сервер. Веб-тест не проверяет вход и звонки в приложениях.";
                 else if(results.Take(GameIndex).All(s=>s.StartsWith("2"))&&gameProblem)
                     hint="Не все проверки Dead by Daylight прошли. Наведи курсор на результат для подробностей.";
+                if(active!=null&&tunnel==null)hint="TUN выключен. Для Telegram Desktop подтверди SOCKS5 в приложении.";
+                else if(!results[EacIndex].StartsWith("200 "))hint="Проверь доступ к серверам Easy Anti-Cheat. Подробности при наведении.";
                 Get<TextBlock>("TestInfo").Text=DateTime.Now.ToString("HH:mm:ss")+"   ·   "+hint;
             }
         } catch(Exception e) {Get<TextBlock>("TestInfo").Text=e.Message;}
@@ -388,7 +427,7 @@ sealed partial class DCSettings {
             try {Process.Start(new ProcessStartInfo(Root){UseShellExecute=true});} catch(Exception e){Notice(e.Message);}
         };
         for(int i=0;i<responses.Length;i++) {
-            var tile=new Border {CornerRadius=new CornerRadius(11),Background=Paint("#10141B"),Margin=new Thickness(0,4,0,4),Padding=new Thickness(17,11,17,11)};
+            var tile=new Border {CornerRadius=new CornerRadius(11),Background=Paint("#10141B"),Margin=new Thickness(0,4,0,4),Padding=new Thickness(17,6,17,6)};
             var panel=new DockPanel();
             responses[i]=new TextBlock {Text="—",FontSize=14,VerticalAlignment=VerticalAlignment.Center,Foreground=Paint("#ABB7C9")};
             DockPanel.SetDock(responses[i],Dock.Right);panel.Children.Add(responses[i]);
@@ -458,15 +497,50 @@ sealed partial class DCSettings {
         ui.Get<TextBox>("Search").Text="Frank";
         if(ui.Selected!=ui.Preferred || ui.Get<ListBox>("NodeList").Items.Count!=1)throw new Exception("Search");
         ui.Get<TextBox>("Search").Clear();
+        int workers=0,peak=0,finished=0;
+        var frame=new DispatcherFrame();
+        Task batch=null;
+        Dispatcher.CurrentDispatcher.BeginInvoke(new Action(async ()=>{
+            try{
+                batch=ui.MeasureFeed(async (n,l,t)=>{
+                    peak=Math.Max(peak,++workers);
+                    await Task.Delay(25);
+                    workers--;finished++;
+                    return "204 · 145 мс";
+                });
+                await batch;
+            }finally{frame.Continue=false;}
+        }));
+        Dispatcher.PushFrame(frame);
+        if(peak!=6||finished!=feed.Nodes.Count||batch.IsFaulted)throw new Exception("Parallel check");
+        Console.WriteLine("OK: parallel HTTPS scheduler, peak "+peak+", completed "+finished);
+        ui.MeasureFeed((n,l,t)=>Task.FromResult(n==feed.Nodes[1]?"204 · 116 мс":"204 · 237 мс")).GetAwaiter().GetResult();
+        ui.Get<Button>("SortDelay").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(ui.Get<ListBox>("NodeList").Items[0]!=feed.Nodes[1]||ui.Selected!=ui.Preferred)throw new Exception("Sort");
+        ui.Get<Button>("SortDelay").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        ui.MeasureFeed((n,l,t)=>{ui.sweep.Cancel();return Task.FromResult("204 · 1 мс");}).GetAwaiter().GetResult();
+        if(feed.Nodes.Any(n=>DelayOf(n)<100)||ui.changing)throw new Exception("Cancel");
+        feed.Nodes.ForEach(n=>n.LastProbe=null);
+        feed.Nodes[0].Tcp="TCP 42 мс";
         feed.Nodes[0].LastProbe="98 мс";
         feed.Nodes[1].LastProbe="116 мс";
         feed.Nodes[2].LastProbe="Ошибка";
+        ui.changing=true;ui.sweep=new System.Threading.CancellationTokenSource();ui.UpdateButtons();
+        ui.Preview(Path.Combine(Root,"work","ping.png"),764,538);
+        ui.active=feed.Nodes[0];ui.changing=false;
+        ui.Get<TextBlock>("EngineState").Text="Только прокси";
+        ui.Get<TextBlock>("EngineHint").Visibility=Visibility.Collapsed;
+        ui.Get<Button>("TelegramProxy").Visibility=Visibility.Visible;
+        ui.UpdateButtons();
+        ui.Preview(Path.Combine(Root,"work","telegram.png"),764,538);
+        ui.active=null;ui.Refresh();
+        ui.sweep.Dispose();ui.sweep=null;ui.changing=false;ui.UpdateButtons();
         ui.Preview(Path.Combine(Root,"work","settings.png"));
         ui.Preview(Path.Combine(Root,"work","small-list.png"),764,538);
         var renewed=Fetch(String.Join("\r\n",Fixtures()));
         renewed.Source=feed.Source;
         ui.StoreFeed(renewed);
-        if(ui.db.Feeds.Count!=1 || ui.Preferred==null || ui.Preferred.Name!="Frankfurt")throw new Exception("Renewal");
+        if(ui.db.Feeds.Count!=1 || ui.Preferred==null || ui.Preferred.Name!="Frankfurt"||ui.Preferred.LastProbe!="116 мс")throw new Exception("Renewal");
         ui.ShowTab(false);
         ui.Preview(Path.Combine(Root,"work","network.png"));
         ui.ShowTab(false,true);
@@ -486,20 +560,21 @@ sealed partial class DCSettings {
             ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
 #if TEST
             if(args.Length==1 && args[0]=="--servers") {CheckServers();return 0;}
+            if(args.Length==2 && args[0]=="--check-dns"){CheckDns();ProbeBackup(args[1]);return 0;}
             if(args.Length>0 && args[0]=="--fixture") {System.Threading.Thread.Sleep(1800);return 0;}
             if(args.Length==1 && args[0]=="--probe") {
                 var proxy=VerifiedProxy();
                 Console.WriteLine("Proxy: "+proxy+" Split selection: "+SplitSelected());
                 if(proxy!=null) Console.WriteLine("YouTube: "+VideoInfo(proxy).Arguments);
-                foreach(string result in Enumerable.Range(0,Names.Length).AsParallel().AsOrdered().Select(i=>Names[i]+" "+(i==GameIndex?CheckGame(proxy).GetAwaiter().GetResult().Label:ProbeOnce(i,i==1?null:proxy))))Console.WriteLine(result);
+                foreach(string result in Enumerable.Range(0,Names.Length).AsParallel().AsOrdered().Select(i=>Names[i]+" "+(i==GameIndex?CheckGame(proxy).GetAwaiter().GetResult().Label:ProbeOnce(i,i==1||i==EacIndex?null:proxy))))Console.WriteLine(result);
                 return 0;
             }
             SelfTest();
             Console.WriteLine("OK");
             return 0;
 #else
-            if(args.Length==3 && args[0]=="--tun"){
-                try{return RunTunnel(args[1],args[2]);}catch{return 3;}
+            if(args.Length==3 && (args[0]=="--tun"||args[0]=="--tun4")){
+                try{return RunTunnel(args[1],args[2],args[0]=="--tun4");}catch{return 3;}
             }
             if(args.Length==1 && args[0]=="--stop")return StopOwned();
             if(args.Length>1 || (args.Length==1 && !new[]{"--start","--youtube",StartupArg}.Contains(args[0])))return 1;

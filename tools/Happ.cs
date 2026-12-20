@@ -14,9 +14,69 @@ using Microsoft.Win32;
 
 sealed partial class DCSettings {
     const string HappPrefs=@"HKEY_CURRENT_USER\Software\Happ\OrganizationDefaults\Preferences\";
-    static readonly string HappFolder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),@"FlyFrogLLC\Happ");
-    static readonly string HappApp=Path.Combine(HappFolder,"Happ.exe");
-    static readonly string HappCore=Path.Combine(HappFolder,@"core\xray.exe");
+    static readonly string HappPathFile=Path.Combine(StateDir,"happ-path.txt");
+    static string chosenHapp;
+    static bool ValidHapp(string file){
+        return !String.IsNullOrEmpty(file)&&Path.IsPathRooted(file)&&
+            String.Equals(Path.GetFileName(file),"Happ.exe",StringComparison.OrdinalIgnoreCase)&&File.Exists(file);
+    }
+    static string RunningHapp(){
+        string found=null;
+        foreach(var p in Process.GetProcessesByName("Happ"))using(p){
+            try{
+                if(p.SessionId!=Process.GetCurrentProcess().SessionId)continue;
+                string path=p.MainModule.FileName;
+                if(ValidHapp(path))found=path;
+            }catch{}
+        }
+        return found;
+    }
+    static string HappApp {
+        get{
+            if(ValidHapp(chosenHapp))return chosenHapp;
+            try{if(File.Exists(HappPathFile)){
+                string path=File.ReadAllText(HappPathFile).Trim();
+                if(ValidHapp(path))return chosenHapp=path;
+            }}catch{}
+            var running=RunningHapp();
+            if(running!=null)return running;
+            foreach(string parent in new[]{Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs")})
+                foreach(string part in new[]{@"FlyFrogLLC\Happ\Happ.exe",@"Happ\Happ.exe"}){
+                    var file=Path.Combine(parent,part);
+                    if(ValidHapp(file))return file;
+                }
+            return "";
+        }
+    }
+    static string HappFolder {get{return Path.GetDirectoryName(HappApp)??"";}}
+    void ShowHappPath(){
+        var label=Get<TextBlock>("HappPath");
+        var path=HappApp;
+        label.Text=path==""?"Запусти Happ или укажи путь к Happ.exe":path;
+        label.ToolTip=label.Text;
+    }
+    bool ChooseHapp(bool detect){
+        try{
+            string path=detect?RunningHapp():null;
+            if(detect&&path==null){Notice("Запусти Happ и повтори поиск или выбери Happ.exe вручную.");return false;}
+            if(!detect){
+                var picker=new OpenFileDialog{Title="Выбери Happ.exe",Filter="Happ (Happ.exe)|Happ.exe",CheckFileExists=true};
+                if(picker.ShowDialog(window)!=true)return false;
+                path=picker.FileName;
+            }
+            if(!ValidHapp(path)){Notice("Выбери файл Happ.exe.");return false;}
+            if(detect&&!Confirm("Использовать запущенный Happ?\n"+path))return false;
+            Directory.CreateDirectory(StateDir);
+            File.WriteAllText(HappPathFile,path);
+            chosenHapp=path;ShowHappPath();Notice("Путь к Happ сохранён. Нажми кнопку подключения.");
+            return true;
+        }catch{Notice("Не удалось сохранить путь к Happ. Проверь доступ к папке DC-Zapret.");return false;}
+    }
+
+    static string HappCore {get{var dir=HappFolder;return dir==""?"":Path.Combine(dir,@"core\xray.exe");}}
     static readonly string Joined=Path.Combine(StateDir,"with-happ.flag");
     static readonly string EdgeDir=Path.Combine(StateDir,"YouTube-Edge");
     static bool Linked {get {return File.Exists(Joined);}}
@@ -57,7 +117,7 @@ sealed partial class DCSettings {
             String.Equals("true",Convert.ToString(Registry.GetValue(key,"enabled","false")),StringComparison.OrdinalIgnoreCase);
     }
     static void OpenHapp(bool connect) {
-        if(!File.Exists(HappApp)) throw new FileNotFoundException("Happ не найден в Program Files. Запусти его вручную.");
+        if(!File.Exists(HappApp)) throw new FileNotFoundException("Укажи путь к Happ.exe в настройках DC.");
         if(Elevated) throw new InvalidOperationException("Открой Settings.cmd обычным двойным щелчком для запуска Happ.");
         var info=new ProcessStartInfo(HappApp,connect ? "happ://connect" : "") {
             UseShellExecute=false,WorkingDirectory=HappFolder
@@ -92,7 +152,7 @@ sealed partial class DCSettings {
     static void OpenYouTube(bool privateWindow=false) {
         if(Elevated) throw new InvalidOperationException("Запусти YouTube.cmd без прав администратора.");
         var info=VideoInfo(ConnectHapp(),privateWindow);
-        
+
         using(Process.Start(info)) {}
     }
     static void StartPair() {
@@ -118,6 +178,9 @@ sealed partial class DCSettings {
            "Проверь выбор приложений в Happ. Туннель может быть общим.";
     }
     void BindHapp() {
+        ShowHappPath();
+        Get<Button>("HappFind").Click+=delegate{ChooseHapp(true);};
+        Get<Button>("HappBrowse").Click+=delegate{ChooseHapp(false);};
         var toggle=Get<CheckBox>("LinkHapp");
         toggle.IsChecked=Linked;
         toggle.Click+=delegate {

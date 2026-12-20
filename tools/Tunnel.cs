@@ -68,7 +68,8 @@ sealed partial class DCSettings {
             outbounds=new[]{ob}
         });
     }
-    static string TunConfig() {
+    static bool DcUp(){return IsUp("dc-tun")||IsUp("dc-tun-v4");}
+    static string TunConfig(bool compat=false) {
         return Json(new{
             log=new{level="warn"},
             dns=new{servers=new object[]{
@@ -76,8 +77,8 @@ sealed partial class DCSettings {
                 new{type="https",tag="remote",server="1.1.1.1",tls=new{enabled=true,server_name="cloudflare-dns.com"},detour="proxy"}},
                 rules=new[]{new{domain_suffix=new[]{"openai.com","chatgpt.com","oaistatic.com","oaiusercontent.com","telegram.org","t.me"},server="remote"}},
                 final="system",strategy="prefer_ipv4"},
-            inbounds=new[]{new{type="tun",tag="dc-tun",interface_name="dc-tun",address=new[]{"172.27.248.1/30","fdcb:8b0d:22ca::1/126"},
-                mtu=1400,auto_route=true,strict_route=true,stack="mixed"}},
+            inbounds=new[]{new{type="tun",tag="dc-tun",interface_name=compat?"dc-tun-v4":"dc-tun",address=compat?new[]{"172.29.236.1/30"}:new[]{"172.27.248.1/30","fdcb:8b0d:22ca::1/126"},
+                mtu=compat?1280:1400,auto_route=true,strict_route=true,stack=compat?"system":"mixed"}},
             outbounds=new object[]{new{type="direct",tag="direct"},new{type="socks",tag="proxy",server="127.0.0.1",server_port=SocksDC,version="5"}},
             route=new{auto_detect_interface=true,default_domain_resolver="system",final="direct",rules=new object[]{
                 new{port=53,action="hijack-dns"},
@@ -87,15 +88,15 @@ sealed partial class DCSettings {
             }}
         });
     }
-    static Process RunEngine(string file,string cfg,bool check){
+    static Process RunEngine(string file,string cfg,bool check,Action<string> report=null){
         CheckEngine(file);
         string args=file==XrayDC?(check?"run -test -config stdin:":"run -config stdin:"):(check?"check -c stdin":"run -c stdin");
         var si=new ProcessStartInfo(file,args){WorkingDirectory=Path.GetDirectoryName(file),CreateNoWindow=true,
             UseShellExecute=false,RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true};
         // No subscription secrets in command lines, log files or temporary JSON.
         var p=new Process{StartInfo=si};
-        p.OutputDataReceived+=delegate{};
-        p.ErrorDataReceived+=delegate{};
+        p.OutputDataReceived+=(s,e)=>{if(report!=null&&e.Data!=null)report(e.Data);};
+        p.ErrorDataReceived+=(s,e)=>{if(report!=null&&e.Data!=null)report(e.Data);};
         p.Start();
         try{
             if(!AssignProcessToJobObject(Children.Value,p.Handle))throw new Win32Exception();
@@ -154,22 +155,39 @@ sealed partial class DCSettings {
             throw new LocalError("Сервер не запустился. Проверь протокол, порт и параметры подписки.");
         }catch{EndOwned(proc);throw;}
     }
-    static string TestNode(Node node){
+    static string TestNode(Node node,int lane=0,CancellationToken token=default(CancellationToken)){
         string file=node.Sing?SingDC:XrayDC;
-        int port=18931;
-        while(port<18991 && (HasListener(port)||HasListener(port-1)))port+=2;
+        int port=18931+lane*30,limit=port+30;
+        while(port<limit && (HasListener(port)||HasListener(port-1)))port+=2;
+        if(port>=limit)throw new LocalError("Нет свободной пары локальных портов для проверки.");
+        token.ThrowIfCancellationRequested();
         CheckConfig(file,EngineConfig(node,port));
+        token.ThrowIfCancellationRequested();
         var test=StartNode(node,port);
         try{
             var proxy="http://127.0.0.1:"+port;
-            var res=ProbeOnce(0,proxy);
-            if(!res.StartsWith("2"))res=ProbeOnce(1,proxy);
+            var res=ProbeOnce(0,proxy,token);
+            if(!res.StartsWith("2"))res=ProbeOnce(1,proxy,token);
             if(!res.StartsWith("2"))throw new LocalError("Сервер не прошёл проверку HTTPS. Выбери другой узел. Текущий маршрут сохранён.");
             return res;
         }finally{EndOwned(test);}
     }
     // The elevated helper has a fixed TUN configuration. It never loads a subscription.
-    static int RunTunnel(string ownerText,string proxyText){
+    class TunError:LocalError {public TunError(string msg):base(msg){}}
+    static int Reason(string line){
+        string s=line.ToLowerInvariant();
+        if(s.Contains("access is denied")||s.Contains("permission denied"))return 5;
+        if(s.Contains("already exists"))return 6;
+        if(s.Contains("ipv6"))return 7;
+        if(s.Contains("wintun")||s.Contains("create adapter"))return 8;
+        if(s.Contains("route"))return 9;
+        return 4;
+    }
+    static TunError Failure(int code){
+        string[] msg={"Помощник остановлен","Ошибка запуска","Нет прав администратора","Не удалось проверить процесс DC или порт","Ядро sing-box остановлено","Windows отказала в доступе","Адаптер или адрес занят","Ошибка настройки IPv6","Ошибка создания адаптера Wintun","Ошибка маршрутизации Windows","Другой туннель активен","Проверь файлы sing-box в tools"};
+        return new TunError("TUN "+code+". "+msg[code>=0&&code<msg.Length?code:1]+".");
+    }
+    static int RunTunnel(string ownerText,string proxyText,bool compat){
         int ownerPid,proxyPid;
         if(!Elevated || !Int32.TryParse(ownerText,out ownerPid)||!Int32.TryParse(proxyText,out proxyPid))return 2;
         using(var owner=Process.GetProcessById(ownerPid))
@@ -177,19 +195,26 @@ sealed partial class DCSettings {
         using(var me=Process.GetCurrentProcess()){
             if(owner.SessionId!=me.SessionId||upstream.SessionId!=me.SessionId||
                !String.Equals(owner.MainModule.FileName,Exe,StringComparison.OrdinalIgnoreCase)||
-               !IsEnginePath(upstream.MainModule.FileName)||PortOwner(SocksDC)!=upstream.Id||IsUp("dc-tun"))return 3;
+               !IsEnginePath(upstream.MainModule.FileName)||PortOwner(SocksDC)!=upstream.Id)return 3;
+            if(DcUp())return 10;
             // The UI obtains elevation before requesting that Happ disconnect.
             for(int i=0;IsUp("happ-tun");i++){
                 if(i==100||owner.HasExited||upstream.HasExited)return 3;
                 Thread.Sleep(150);
             }
-            if(owner.HasExited||upstream.HasExited||IsUp("dc-tun"))return 3;
-            var process=RunEngine(SingDC,TunConfig(),false);
+            if(owner.HasExited||upstream.HasExited)return 3;
+            if(DcUp())return 10;
+            int reason=4;
+            Process process;
+            try{process=RunEngine(SingDC,TunConfig(compat),false,line=>{
+                int code=Reason(line);
+                if(code!=4)Interlocked.Exchange(ref reason,code);
+            });}catch{return 11;}
             try{
                 while(!process.WaitForExit(350)){
                     if(owner.HasExited||upstream.HasExited||IsUp("happ-tun"))return 0;
                 }
-                return 4;
+                process.WaitForExit();return reason;
             }finally{EndOwned(process);}
         }
     }
@@ -199,21 +224,31 @@ sealed partial class DCSettings {
         var helper=tunnel;tunnel=null;
         if(helper!=null){try{helper.WaitForExit(5500);}finally{helper.Dispose();}}
     }
-    void StartDC(Node node,bool replaceHapp=false){
-        if((!replaceHapp&&IsUp("happ-tun"))||IsUp("dc-tun"))throw new LocalError("Другой туннель ещё работает. Отключи его перед подключением.");
+    void StartDC(Node node,bool replaceHapp=false,bool compat=false){
+        if((!replaceHapp&&IsUp("happ-tun"))||DcUp())throw new LocalError("Другой туннель ещё работает. Отключи его перед подключением.");
         try{
             core=StartNode(node,HttpDC);
             using(var owner=Process.GetCurrentProcess()){
-                tunnel=Process.Start(new ProcessStartInfo(Exe,"--tun "+owner.Id+" "+core.Id){UseShellExecute=true,Verb="runas",WorkingDirectory=Root});
+                var info=new ProcessStartInfo(Exe,(compat?"--tun4 ":"--tun ")+owner.Id+" "+core.Id){UseShellExecute=true,Verb="runas",WorkingDirectory=Root};
+                var launch=Task.Run(()=>Process.Start(info));
+                if(Task.WhenAny(launch,Task.Delay(30000)).GetAwaiter().GetResult()!=launch){
+                    launch.ContinueWith(t=>{if(t.IsFaulted)GC.KeepAlive(t.Exception);else if(t.Result!=null)t.Result.Dispose();});
+                    throw new LocalError("Windows не ответила за 30 с. Отклони старый запрос и повтори запуск.");
+                }
+                tunnel=launch.GetAwaiter().GetResult();
             }
-            if(tunnel==null||tunnel.HasExited)throw new LocalError("Windows не запустила помощник DC.");
+            if(tunnel==null)throw Failure(1);
+            if(tunnel.HasExited)throw Failure(tunnel.ExitCode);
+            window.Dispatcher.BeginInvoke(new Action(()=>{if(changing)Notice("Запускаю адаптер TUN…");}));
             if(replaceHapp)StopHapp();
             for(int i=0;i<95;i++){
                 Thread.Sleep(150);
                 if(core.HasExited||tunnel.HasExited)break;
-                if(IsUp("dc-tun")){Thread.Sleep(400);if(!tunnel.HasExited){active=node;return;}}
+                if(IsUp(compat?"dc-tun-v4":"dc-tun")){Thread.Sleep(400);if(!tunnel.HasExited){active=node;return;}}
             }
-            throw new LocalError("Не удалось запустить TUN. Проверь права администратора и другие VPN.");
+            if(core.HasExited)throw new LocalError("Локальный прокси завершил работу при запуске TUN.");
+            if(tunnel.HasExited)throw Failure(tunnel.ExitCode);
+            throw new TunError("TUN не появился за 15 секунд. Проверь другие VPN.");
         }catch{DropDC();throw;}
     }
     static void StopHapp(){
@@ -223,11 +258,11 @@ sealed partial class DCSettings {
         for(int i=0;i<65;i++){Thread.Sleep(150);if(!IsUp("happ-tun")&&!LocalListener())return;}
         throw new LocalError("Happ ещё работает. Отключи его вручную и повтори попытку.");
     }
-    void SwitchNode(Node target,bool replaceHapp){
-        CheckConfig(SingDC,TunConfig());
+    void SwitchNode(Node target,bool replaceHapp,bool compat=false){
+        CheckConfig(SingDC,TunConfig(compat));
         Node old=active;
         DropDC();
-        try{StartDC(target,replaceHapp);}
+        try{StartDC(target,replaceHapp,compat);}
         catch{
             try{
                 if(old!=null)StartDC(old);
