@@ -281,7 +281,7 @@ sealed partial class DCSettings {
         var r=FeedRequest(u,address);
         r.Timeout=8500;r.ReadWriteTimeout=12000;r.AllowAutoRedirect=false;
         r.AutomaticDecompression=DecompressionMethods.GZip|DecompressionMethods.Deflate;
-        r.UserAgent="DC/1.0.7 (Windows; Xray)";
+        r.UserAgent="DC/1.0.8 (Windows; Xray)";
         r.KeepAlive=false;
         r.Proxy=proxy==null?null:new WebProxy(proxy);
         if(sendDevice){

@@ -12,6 +12,9 @@ bhvrdbd.com
 # Easy Anti-Cheat
 download.eac-cdn.com
 download-alt.easyanticheat.net
+modules-cdn.eac-prod.on.epicgames.com
+eac-prod.on.epicgames.com
+api.epicgames.dev
 
 # Pornhub
 pornhub.com

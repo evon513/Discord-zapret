@@ -117,10 +117,13 @@ sealed partial class DCSettings {
         Console.WriteLine("OK: TUN failure codes, EN/RU classification, first-error priority");
         if(Console.InputEncoding.GetPreamble().Length!=0)throw new Exception("UTF-8 BOM preamble on stdin");
         CheckConfig(SingDC,TunConfig(true));CheckConfig(SingDC,TunConfig());Console.WriteLine("OK: selective TUN configuration");
+        string tunCfg=TunConfig();
         string args=VideoInfo(PanelProxy,true).Arguments;
         if(!args.Contains("--inprivate")||!args.Contains("pornhub.com/")||!args.Contains(PanelProxy)||args.Contains(EdgeDir)||
-            !TunConfig().Contains("DeadByDaylight-Win64-Shipping.exe")||TunConfig().Contains("msedge.exe"))throw new Exception("App selection");
-        Console.WriteLine("OK: isolated Edge launch parameters and DBD rule");
+            !tunCfg.Contains("DeadByDaylight-Win64-Shipping.exe")||!tunCfg.Contains("EasyAntiCheat_EOS.exe")||
+            !tunCfg.Contains("eac-cdn.com")||!tunCfg.Contains("eac-prod.on.epicgames.com")||!tunCfg.Contains("api.epicgames.dev")||
+            !tunCfg.Contains("\"action\":\"sniff\"")||tunCfg.Contains("msedge.exe"))throw new Exception("App selection");
+        Console.WriteLine("OK: isolated Edge launch parameters and DBD/EAC selective rules");
         EchoProxy();
         TestSocks5Probe();
         TestSingleVsMassLatency();

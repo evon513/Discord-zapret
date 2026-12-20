@@ -123,21 +123,25 @@ sealed partial class DCSettings {
     }
     static bool DcUp(){return IsUp("dc-tun")||IsUp("dc-tun-v4");}
     static string TunConfig(bool compat=false) {
+        var gameDomains=new[]{"bhvrdbd.com","deadbydaylight.com","eac-cdn.com","easyanticheat.net","eac-prod.on.epicgames.com","api.epicgames.dev"};
         return Json(new{
             log=new{level="warn"},
             dns=new{servers=new object[]{
                 new{type="local",tag="system"},
                 new{type="https",tag="remote",server="1.1.1.1",tls=new{enabled=true,server_name="cloudflare-dns.com"},detour="proxy"}},
-                rules=new[]{new{domain_suffix=new[]{"openai.com","chatgpt.com","oaistatic.com","oaiusercontent.com","telegram.org","t.me"},server="remote"}},
+                rules=new[]{new{domain_suffix=new[]{"openai.com","chatgpt.com","oaistatic.com","oaiusercontent.com","telegram.org","t.me"}.Concat(gameDomains).ToArray(),server="remote"}},
                 final="system",strategy="prefer_ipv4"},
             inbounds=new[]{new{type="tun",tag="dc-tun",interface_name=compat?"dc-tun-v4":"dc-tun",address=compat?new[]{"172.29.236.1/30"}:new[]{"172.27.248.1/30","fdcb:8b0d:22ca::1/126"},
                 mtu=compat?1280:1400,auto_route=true,strict_route=true,stack=compat?"system":"mixed"}},
             outbounds=new object[]{new{type="direct",tag="direct"},new{type="socks",tag="proxy",server="127.0.0.1",server_port=SocksDC,version="5"}},
             route=new{auto_detect_interface=true,default_domain_resolver="system",final="direct",rules=new object[]{
                 new{port=53,action="hijack-dns"},
+                new{action="sniff"},
                 new{ip_is_private=true,outbound="direct"},
+                new{domain_suffix=gameDomains,outbound="proxy"},
                 new{process_name=new[]{"ChatGPT.exe","codex.exe","Telegram.exe","DeadByDaylight.exe",
-                    "DeadByDaylight-Win64-Shipping.exe","DeadByDaylight-EGS-Shipping.exe","DeadByDaylight-WinGDK-Shipping.exe"},outbound="proxy"}
+                    "DeadByDaylight-Win64-Shipping.exe","DeadByDaylight-EGS-Shipping.exe","DeadByDaylight-WinGDK-Shipping.exe",
+                    "EasyAntiCheat_EOS.exe","EasyAntiCheat.exe","EasyAntiCheat_Launcher.exe"},outbound="proxy"}
             }}
         });
     }
