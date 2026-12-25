@@ -25,9 +25,12 @@ sealed partial class DCSettings {
     static readonly string Runtime=Path.Combine(Root,@"tools\runtime");
     static readonly string XrayDC=Path.Combine(Runtime,@"core\xray.exe");
     static readonly string SingDC=Path.Combine(Runtime,@"tun\sing-box.exe");
+    static readonly string DiscordViaServer=Path.Combine(StateDir,"discord-via-server.flag");
+    static bool RouteDiscord { get { return File.Exists(DiscordViaServer); } }
     static readonly int LoopbackIpv4=BitConverter.ToInt32(IPAddress.Loopback.GetAddressBytes(),0);
     Process core, tunnel;
     Node active;
+    bool activeDiscord;
     TunFailure lastTunFailure;
     bool telegramProxyOffered;
     // Keep only child processes started here in a private Windows job. A crash
@@ -122,26 +125,95 @@ sealed partial class DCSettings {
         });
     }
     static bool DcUp(){return IsUp("dc-tun")||IsUp("dc-tun-v4");}
-    static string TunConfig(bool compat=false) {
-        var gameDomains=new[]{"bhvrdbd.com","deadbydaylight.com","eac-cdn.com","easyanticheat.net","eac-prod.on.epicgames.com","api.epicgames.dev"};
+    static string TunArg(bool compat,bool includeDiscord){
+        if(compat)return includeDiscord?"--tun4-discord":"--tun4";
+        return includeDiscord?"--tun-discord":"--tun";
+    }
+    static bool UsableDirectDns(IPAddress ip){
+        if(ip==null||ip.AddressFamily!=AddressFamily.InterNetwork)return false;
+        byte[] b=ip.GetAddressBytes();
+        if(b[0]==0||b[0]==127||b[0]>=224)return false;
+        if(b[0]==169&&b[1]==254)return false;
+        if(b[0]==172&&(b[1]==19||b[1]==27||b[1]==29))return false;
+        return true;
+    }
+    static bool IsVirtualAdapter(NetworkInterface nic){
+        if(nic==null)return true;
+        if(nic.NetworkInterfaceType==NetworkInterfaceType.Loopback||nic.NetworkInterfaceType==NetworkInterfaceType.Tunnel)return true;
+        string text=((nic.Name??"")+" "+(nic.Description??"")).ToLowerInvariant();
+        foreach(string marker in new[]{"dc-tun","happ","wintun","-tun","tun-","utun","sing-box","tunnel","wireguard","openvpn","tap-","radmin","hamachi","zerotier","tailscale","hyper-v","vethernet","vmware","virtualbox","vbox","virtual","pseudo","loopback","bluetooth","npcap","vpn"})
+            if(text.Contains(marker))return true;
+        return false;
+    }
+    static string DirectDnsServer(){
+#if TEST
+        return "8.8.8.8";
+#else
+        try{
+            string privateFallback=null;
+            var candidates=NetworkInterface.GetAllNetworkInterfaces()
+                .Where(n=>n.OperationalStatus==OperationalStatus.Up&&!IsVirtualAdapter(n))
+                .OrderByDescending(n=>{
+                    try{
+                        return n.GetIPProperties().GatewayAddresses.Any(g=>g.Address.AddressFamily==AddressFamily.InterNetwork&&!g.Address.Equals(IPAddress.Any))?1:0;
+                    }catch{return 0;}
+                });
+            foreach(var nic in candidates){
+                IPInterfaceProperties props;
+                try{props=nic.GetIPProperties();}catch{continue;}
+                if(!props.GatewayAddresses.Any(g=>g.Address.AddressFamily==AddressFamily.InterNetwork&&!g.Address.Equals(IPAddress.Any)))continue;
+                foreach(var dns in props.DnsAddresses){
+                    if(!UsableDirectDns(dns))continue;
+                    if(PublicAddress(dns))return dns.ToString();
+                    if(privateFallback==null)privateFallback=dns.ToString();
+                }
+            }
+            if(privateFallback!=null)return privateFallback;
+        }catch{}
+        return "8.8.8.8";
+#endif
+    }
+    static string TunConfig(bool compat=false,bool includeDiscord=false) {
+        string directDns=DirectDnsServer();
+        var gameDomains=new[]{"bhvrdbd.com","deadbydaylight.com","eac-cdn.com","easyanticheat.net","eac-prod.on.epicgames.com","api.epicgames.dev","epicgames.dev","ol.epicgames.com"};
+        var steamCdn=new[]{"steamcontent.com","steamstatic.com"};
+        var discordDomains=new[]{"discord.com","discord.gg","discord.media","discordapp.com","discordapp.net","discordcdn.com","discord.co","discord.app","discord-activities.com","discordactivities.com","discordsays.com"};
+        var appList=new List<string>{
+            "ChatGPT.exe","codex.exe","Telegram.exe","Antigravity.exe",
+            "DeadByDaylight.exe","DeadByDaylight-Win64-Shipping.exe","DeadByDaylight-EGS-Shipping.exe","DeadByDaylight-WinGDK-Shipping.exe",
+            "EasyAntiCheat_EOS.exe","EasyAntiCheat.exe","EasyAntiCheat_Launcher.exe",
+            "start_protected_game.exe","steam.exe","steamwebhelper.exe","GameOverlayUI.exe"
+        };
+        if(includeDiscord)appList.AddRange(new[]{"Discord.exe","DiscordPTB.exe","DiscordCanary.exe"});
+        var apps=appList.ToArray();
+        var dnsDomainList=new List<string>{"openai.com","chatgpt.com","oaistatic.com","oaiusercontent.com","telegram.org","t.me","antigravity.google","daily-cloudcode-pa.googleapis.com","cloudcode-pa.googleapis.com","jetski-webchannel.googleapis.com"};
+        dnsDomainList.AddRange(gameDomains);
+        if(includeDiscord)dnsDomainList.AddRange(discordDomains);
+        var dnsDomains=dnsDomainList.ToArray();
         return Json(new{
             log=new{level="warn"},
             dns=new{servers=new object[]{
-                new{type="local",tag="system"},
+                new{type="udp",tag="system",server=directDns},
                 new{type="https",tag="remote",server="1.1.1.1",tls=new{enabled=true,server_name="cloudflare-dns.com"},detour="proxy"}},
-                rules=new[]{new{domain_suffix=new[]{"openai.com","chatgpt.com","oaistatic.com","oaiusercontent.com","telegram.org","t.me"}.Concat(gameDomains).ToArray(),server="remote"}},
+                rules=new object[]{
+                    new{domain_suffix=steamCdn,server="system"},
+                    new{domain_suffix=dnsDomains,server="remote"},
+                    new{process_name=apps,server="remote"}
+                },
                 final="system",strategy="prefer_ipv4"},
             inbounds=new[]{new{type="tun",tag="dc-tun",interface_name=compat?"dc-tun-v4":"dc-tun",address=compat?new[]{"172.29.236.1/30"}:new[]{"172.27.248.1/30","fdcb:8b0d:22ca::1/126"},
-                mtu=compat?1280:1400,auto_route=true,strict_route=true,stack=compat?"system":"mixed"}},
+                mtu=compat?1280:1400,auto_route=true,strict_route=false,stack=compat?"system":"mixed"}},
             outbounds=new object[]{new{type="direct",tag="direct"},new{type="socks",tag="proxy",server="127.0.0.1",server_port=SocksDC,version="5"}},
             route=new{auto_detect_interface=true,default_domain_resolver="system",final="direct",rules=new object[]{
-                new{port=53,action="hijack-dns"},
                 new{action="sniff"},
+                new{protocol="dns",action="hijack-dns"},
+                new{port=53,action="hijack-dns"},
                 new{ip_is_private=true,outbound="direct"},
+                new{domain_suffix=steamCdn,outbound="direct"},
                 new{domain_suffix=gameDomains,outbound="proxy"},
-                new{process_name=new[]{"ChatGPT.exe","codex.exe","Telegram.exe","DeadByDaylight.exe",
-                    "DeadByDaylight-Win64-Shipping.exe","DeadByDaylight-EGS-Shipping.exe","DeadByDaylight-WinGDK-Shipping.exe",
-                    "EasyAntiCheat_EOS.exe","EasyAntiCheat.exe","EasyAntiCheat_Launcher.exe"},outbound="proxy"}
+                new{domain=new[]{"daily-cloudcode-pa.googleapis.com","cloudcode-pa.googleapis.com","jetski-webchannel.googleapis.com"},outbound="proxy"},
+                new{process_path_regex=new[]{@"(?i)[\\/]antigravity[\\/].*[\\/]language_server(_windows_x64)?\.exe$"},outbound="proxy"},
+                new{process_name=apps,outbound="proxy"}
             }}
         });
     }
@@ -568,7 +640,7 @@ sealed partial class DCSettings {
         if(!String.IsNullOrEmpty(extra))text+=". "+extra;
         return new TunError(code,stage,profile,"TUN "+code+" ("+stage+"). "+text+".");
     }
-    static int RunTunnel(string ownerText,string proxyText,bool compat){
+    static int RunTunnel(string ownerText,string proxyText,bool compat,bool includeDiscord=false){
         int ownerPid,proxyPid;
         if(!Elevated || !Int32.TryParse(ownerText,out ownerPid)||!Int32.TryParse(proxyText,out proxyPid))return 2;
         Process owner,upstream;
@@ -599,7 +671,7 @@ sealed partial class DCSettings {
             var lines=new List<string>();
             object gate=new object();
             Process process;
-            try{process=RunEngine(SingDC,TunConfig(compat),false,line=>{
+            try{process=RunEngine(SingDC,TunConfig(compat,includeDiscord),false,line=>{
                 lock(gate){if(lines.Count<64)lines.Add(line);}
             });}catch{return 17;}
             try{
@@ -612,19 +684,20 @@ sealed partial class DCSettings {
         }
     }
     void DropDC(){
-        var child=core;core=null;active=null;
+        var child=core;core=null;active=null;activeDiscord=false;
         EndOwned(child);
         var helper=tunnel;tunnel=null;
         if(helper!=null){try{helper.WaitForExit(5500);}finally{helper.Dispose();}}
         for(int i=0;i<15&&DcUp();i++)Thread.Sleep(100);
     }
-    void StartDC(Node node,bool replaceHapp=false,bool compat=false){
+    void StartDC(Node node,bool replaceHapp=false,bool compat=false,bool? includeDiscord=null){
         string profile=compat?"dc-tun-v4":"dc-tun";
+        bool withDiscord=includeDiscord.HasValue?includeDiscord.Value:RouteDiscord;
         if((!replaceHapp&&IsUp("happ-tun"))||DcUp())throw Failure(10,profile);
         try{
             core=StartNode(node,HttpDC);
             using(var owner=Process.GetCurrentProcess()){
-                var info=new ProcessStartInfo(Exe,(compat?"--tun4 ":"--tun ")+owner.Id+" "+core.Id){UseShellExecute=true,Verb="runas",WorkingDirectory=Root};
+                var info=new ProcessStartInfo(Exe,TunArg(compat,withDiscord)+" "+owner.Id+" "+core.Id){UseShellExecute=true,Verb="runas",WorkingDirectory=Root};
                 var launch=Task.Run(()=>Process.Start(info));
                 if(Task.WhenAny(launch,Task.Delay(30000)).GetAwaiter().GetResult()!=launch){
                     launch.ContinueWith(t=>{if(t.IsFaulted)GC.KeepAlive(t.Exception);else if(t.Result!=null)t.Result.Dispose();});
@@ -639,7 +712,7 @@ sealed partial class DCSettings {
             for(int i=0;i<95;i++){
                 Thread.Sleep(150);
                 if(core.HasExited||tunnel.HasExited)break;
-                if(IsUp(profile)){Thread.Sleep(400);if(!tunnel.HasExited){active=node;return;}}
+                if(IsUp(profile)){Thread.Sleep(400);if(!tunnel.HasExited){active=node;activeDiscord=withDiscord;return;}}
             }
             if(core.HasExited)throw Failure(19,profile);
             if(tunnel.HasExited)throw Failure(tunnel.ExitCode,profile);
@@ -655,19 +728,21 @@ sealed partial class DCSettings {
         for(int i=0;i<65;i++){Thread.Sleep(150);if(!IsUp("happ-tun")&&!LocalListener())return;}
         throw new LocalError("Happ ещё работает. Отключи его вручную и повтори попытку.");
     }
-    void SwitchNode(Node target,bool replaceHapp,bool compat=false){
+    void SwitchNode(Node target,bool replaceHapp,bool compat=false,bool? includeDiscord=null){
         string profile=compat?"dc-tun-v4":"dc-tun";
-        try{CheckConfig(SingDC,TunConfig(compat));}
+        bool withDiscord=includeDiscord.HasValue?includeDiscord.Value:RouteDiscord;
+        try{CheckConfig(SingDC,TunConfig(compat,withDiscord));}
         catch(LocalError e){throw new TunError(11,"проверка конфигурации",profile,"TUN 11 (проверка конфигурации). "+e.Message);}
         Node old=active;
         bool wasProxyOnly=old!=null&&tunnel==null;
         bool wasCompat=old!=null&&tunnel!=null&&IsUp("dc-tun-v4");
+        bool wasDiscord=activeDiscord;
         DropDC();
-        try{StartDC(target,replaceHapp,compat);}
+        try{StartDC(target,replaceHapp,compat,withDiscord);}
         catch{
             try{
                 if(wasProxyOnly){core=StartNode(old,HttpDC);active=old;}
-                else if(old!=null)StartDC(old,false,wasCompat);
+                else if(old!=null)StartDC(old,false,wasCompat,wasDiscord);
                 else if(replaceHapp&&!IsUp("happ-tun")&&!LocalListener())ConnectHapp();
             }catch{}
             throw;

@@ -16,6 +16,12 @@ modules-cdn.eac-prod.on.epicgames.com
 eac-prod.on.epicgames.com
 api.epicgames.dev
 
+# Antigravity
+antigravity.google
+daily-cloudcode-pa.googleapis.com
+cloudcode-pa.googleapis.com
+jetski-webchannel.googleapis.com
+
 # Pornhub
 pornhub.com
 pornhub.org

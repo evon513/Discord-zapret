@@ -116,18 +116,105 @@ sealed partial class DCSettings {
         if(!tf.FullSummary().Contains("TUN 8")||!tf.FullSummary().Contains("TUN 7")||tf.FullSummary().Contains("://"))throw new Exception("TUN failure summary");
         Console.WriteLine("OK: TUN failure codes, EN/RU classification, first-error priority");
         if(Console.InputEncoding.GetPreamble().Length!=0)throw new Exception("UTF-8 BOM preamble on stdin");
-        CheckConfig(SingDC,TunConfig(true));CheckConfig(SingDC,TunConfig());Console.WriteLine("OK: selective TUN configuration");
-        string tunCfg=TunConfig();
+        CheckZapretCompatibility();
+        string tunMain=TunConfig(false,false);
+        string tunV4=TunConfig(true,false);
+        string tunMainDiscord=TunConfig(false,true);
+        string tunV4Discord=TunConfig(true,true);
+        foreach(string cfg in new[]{tunMain,tunV4,tunMainDiscord,tunV4Discord})CheckConfig(SingDC,cfg);
+        Console.WriteLine("OK: all 4 selective TUN configurations validated by sing-box");
+        if(TunArg(false,false)!="--tun"||TunArg(true,false)!="--tun4"||
+           TunArg(false,true)!="--tun-discord"||TunArg(true,true)!="--tun4-discord")throw new Exception("TunArg mapping");
         string args=VideoInfo(PanelProxy,true).Arguments;
-        if(!args.Contains("--inprivate")||!args.Contains("pornhub.com/")||!args.Contains(PanelProxy)||args.Contains(EdgeDir)||
-            !tunCfg.Contains("DeadByDaylight-Win64-Shipping.exe")||!tunCfg.Contains("EasyAntiCheat_EOS.exe")||
-            !tunCfg.Contains("eac-cdn.com")||!tunCfg.Contains("eac-prod.on.epicgames.com")||!tunCfg.Contains("api.epicgames.dev")||
-            !tunCfg.Contains("\"action\":\"sniff\"")||tunCfg.Contains("msedge.exe"))throw new Exception("App selection");
-        Console.WriteLine("OK: isolated Edge launch parameters and DBD/EAC selective rules");
+        if(!args.Contains("--inprivate")||!args.Contains("pornhub.com/")||!args.Contains(PanelProxy)||args.Contains(EdgeDir))
+            throw new Exception("Isolated Edge args");
+        foreach(string cfg in new[]{tunMain,tunV4,tunMainDiscord,tunV4Discord}){
+            if(!cfg.Contains("Antigravity.exe")||!cfg.Contains("language_server(_windows_x64)")||!cfg.Contains("daily-cloudcode-pa.googleapis.com"))throw new Exception("Antigravity routing");
+            if(!cfg.Contains("DeadByDaylight-Win64-Shipping.exe")||!cfg.Contains("EasyAntiCheat_EOS.exe")||
+               !cfg.Contains("start_protected_game.exe")||!cfg.Contains("steam.exe")||!cfg.Contains("steamwebhelper.exe")||!cfg.Contains("GameOverlayUI.exe")||
+               !cfg.Contains("steamcontent.com")||!cfg.Contains("steamstatic.com")||
+               !cfg.Contains("eac-cdn.com")||!cfg.Contains("eac-prod.on.epicgames.com")||!cfg.Contains("api.epicgames.dev")||
+               !cfg.Contains("epicgames.dev")||!cfg.Contains("ol.epicgames.com")||
+               !cfg.Contains("\"type\":\"udp\"")||cfg.Contains("\"type\":\"local\"")||
+               !cfg.Contains("\"strict_route\":false")||!cfg.Contains("\"action\":\"sniff\"")||
+               cfg.Contains("msedge.exe"))throw new Exception("TUN config rule check failed");
+            int sniffPos=cfg.IndexOf("\"action\":\"sniff\"",StringComparison.Ordinal);
+            int hijackPos=cfg.IndexOf("\"action\":\"hijack-dns\"",StringComparison.Ordinal);
+            if(sniffPos<0||hijackPos<0||sniffPos>hijackPos)throw new Exception("TUN sniff must precede hijack-dns");
+            int routePos=cfg.IndexOf("\"route\":",StringComparison.Ordinal);
+            int routeCdn=cfg.IndexOf("steamcontent.com",routePos,StringComparison.Ordinal);
+            int routeApps=cfg.IndexOf("\"process_name\":",routePos,StringComparison.Ordinal);
+            if(routeCdn<0||routeApps<0||routeCdn>routeApps)throw new Exception("Steam CDN direct rule must precede process_name");
+            int dnsCdn=cfg.IndexOf("steamcontent.com",0,routePos,StringComparison.Ordinal);
+            int dnsApps=cfg.IndexOf("\"process_name\":",0,routePos,StringComparison.Ordinal);
+            if(dnsCdn<0||dnsApps<0||dnsCdn>dnsApps)throw new Exception("Steam CDN DNS rule must precede process_name");
+        }
+        if(tunMain.Contains("Discord.exe")||tunMain.Contains("discord.gg")||tunV4.Contains("Discord.exe")||tunV4.Contains("discord.gg"))
+            throw new Exception("Discord unexpectedly routed when includeDiscord=false");
+        if(!tunMainDiscord.Contains("Discord.exe")||!tunMainDiscord.Contains("DiscordPTB.exe")||!tunMainDiscord.Contains("DiscordCanary.exe")||!tunMainDiscord.Contains("discord.gg")||
+           !tunV4Discord.Contains("Discord.exe")||!tunV4Discord.Contains("discord.gg"))
+            throw new Exception("Discord missing when includeDiscord=true");
+        foreach(string okIp in new[]{"8.8.8.8","1.1.1.1","192.168.1.1","10.0.0.1","172.16.0.1"})
+            if(!UsableDirectDns(IPAddress.Parse(okIp)))throw new Exception("UsableDirectDns rejected valid "+okIp);
+        if(UsableDirectDns(null))throw new Exception("UsableDirectDns accepted null");
+        foreach(string badIp in new[]{"127.0.0.1","0.0.0.0","224.0.0.1","169.254.1.1","172.19.0.1","172.27.248.1","172.29.236.1","::1","2001:4860:4860::8888"})
+            if(UsableDirectDns(IPAddress.Parse(badIp)))throw new Exception("UsableDirectDns accepted invalid "+badIp);
+        if(WinHttpProxyWarning(null)!=null||WinHttpProxyWarning("")!=null||WinHttpProxyWarning("   ")!=null||WinHttpProxyWarning("direct")!=null)
+            throw new Exception("WinHttpProxyWarning false positive");
+        string proxyWarn=WinHttpProxyWarning("127.0.0.1:10809");
+        if(proxyWarn==null||!proxyWarn.Contains("netsh winhttp reset proxy")||!proxyWarn.Contains("EasyAntiCheat_EOS"))
+            throw new Exception("WinHttpProxyWarning missing guidance: "+proxyWarn);
+        Console.WriteLine("OK: isolated Edge, DBD/Steam/EAC/Discord selective rules, DirectDns, and WinHTTP diagnostics");
         EchoProxy();
         TestSocks5Probe();
         TestSingleVsMassLatency();
         TestChain();
+    }
+    static void CheckZapretCompatibility(){
+        if(String.IsNullOrEmpty(ZapStageDir)||ZapStageDir.Contains(" ")||ZapStageDir.Any(c=>c>=128)||
+           !ZapStageDir.EndsWith(@"DC-Zapret\zapret",StringComparison.OrdinalIgnoreCase))
+            throw new Exception("ZapStageDir must be ASCII without spaces: "+ZapStageDir);
+        if(!SameWinDivertPath(@"\??\"+ZapStageDriver,ZapStageDriver)||
+           !SameWinDivertPath("\"\\\\?\\"+ZapStageDriver.Replace('\\','/')+"\"",ZapStageDriver)||
+           SameWinDivertPath(@"C:\Other\WinDivert64.sys",ZapStageDriver))
+            throw new Exception("SameWinDivertPath mismatch");
+        if(!IsOwnWinDivertPath(@"\??\"+ZapStageDriver)||!IsOwnWinDivertPath(LocalZapDriver)||
+           IsOwnWinDivertPath(@"C:\Other\WinDivert64.sys")||IsOwnWinDivertPath(null))
+            throw new Exception("IsOwnWinDivertPath mismatch");
+        if(WinDivertConflict(null)!=null||WinDivertConflict("")!=null||
+           WinDivertConflict(@"\??\"+ZapStageDriver)!=null||WinDivertConflict(LocalZapDriver)!=null)
+            throw new Exception("WinDivertConflict false positive");
+        string conflict=WinDivertConflict(@"C:\Other\WinDivert64.sys");
+        if(conflict==null||!conflict.Contains("WinDivert"))throw new Exception("WinDivertConflict missed foreign driver");
+        if(ClassifyWinDivert(0,@"C:\Other\WinDivert64.sys")!=WinDivertState.None||
+           ClassifyWinDivert(1,@"C:\Other\WinDivert64.sys")!=WinDivertState.None||
+           ClassifyWinDivert(4,@"\??\"+ZapStageDriver)!=WinDivertState.OwnRunning||
+           ClassifyWinDivert(4,LocalZapDriver)!=WinDivertState.OwnRunning||
+           ClassifyWinDivert(4,@"C:\Other\WinDivert64.sys")!=WinDivertState.ForeignRunning||
+           ClassifyWinDivert(4,null)!=WinDivertState.ForeignRunning)
+            throw new Exception("ClassifyWinDivert mismatch");
+        if(!StopMessage(0).Contains("WinDivert")||!StopMessage(7).Contains("WinDivert")||!StopMessage(7).Contains("перезагруз")||
+           !StopMessage(8).Contains("чужой")||!StopMessage(8).Contains("не останавливает"))
+            throw new Exception("StopMessage(0/7/8) check failed");
+        string sample="winws.exe "+Marker+" --ipset=\""+Path.Combine(Root,"telegram-ips.txt")+"\"";
+        if(!Own(ZapStageWinws,sample)||Own(ZapStageWinws,sample+" --dry-run"))
+            throw new Exception("Own(ZapStageWinws) check failed");
+        string cmdText=File.ReadAllText(Launcher,Encoding.UTF8);
+        int dryJump=cmdText.IndexOf("goto check_windivert",StringComparison.OrdinalIgnoreCase);
+        int fltmcIdx=cmdText.IndexOf("fltmc.exe",StringComparison.OrdinalIgnoreCase);
+        int taskIdx=cmdText.IndexOf("tasklist.exe",StringComparison.OrdinalIgnoreCase);
+        int fcIdx=cmdText.IndexOf("fc.exe",StringComparison.OrdinalIgnoreCase);
+        int wdIdx=cmdText.IndexOf(":check_windivert",StringComparison.OrdinalIgnoreCase);
+        if(dryJump<0||fltmcIdx<0||taskIdx<0||fcIdx<0||wdIdx<0||
+           !(dryJump<fltmcIdx&&fltmcIdx<taskIdx&&taskIdx<fcIdx&&fcIdx<wdIdx))
+            throw new Exception("Discord.cmd section order mismatch");
+        foreach(string forbidden in new[]{"sc stop","sc.exe stop","sc delete","sc.exe delete","stop-service"}){
+            if(cmdText.IndexOf(forbidden,StringComparison.OrdinalIgnoreCase)>=0)
+                throw new Exception("Forbidden command in Discord.cmd: "+forbidden);
+        }
+        if(!ZapFailure(27).Contains("tools\\runtime\\zapret")||!ZapFailure(28).Contains("ProgramData"))
+            throw new Exception("ZapFailure(27/28) messages");
+        Console.WriteLine("OK: Zapret ASCII staging, WinDivert classification/messages, and Discord.cmd safety");
     }
     // Only loopback sockets. Neither the real Windows routes nor VPN settings are touched.
     static void TestChain(){

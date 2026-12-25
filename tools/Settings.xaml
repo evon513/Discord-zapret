@@ -165,6 +165,7 @@
        <Grid Name="ServerList">
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         <DockPanel><Button Name="ExpandImport" DockPanel.Dock="Right" Content="＋  Добавить" Foreground="#F3DF66" Background="#2C2816" Padding="12,7"/>
+         <Button Name="DcMode" DockPanel.Dock="Right" Content="TUN" ToolTip="Нажми для смены режима TUN / Proxy перед подключением" Padding="12,7" Margin="0,0,8,0"/>
          <TextBlock Text="Серверы" Style="{StaticResource Caption}" VerticalAlignment="Center"/></DockPanel>
         <DockPanel Grid.Row="1" Margin="0,12,0,10">
          <Button DockPanel.Dock="Right" Name="RemoveFeed" Style="{StaticResource Ghost}" ToolTip="Удалить подписку" AutomationProperties.Name="Удалить подписку"><Path Stroke="#AFBBCB" StrokeThickness="1.5" StrokeLineJoin="Round" Data="M0 4 H18 M6 4 V1 H12 V4 M3 4 L4 18 H14 L15 4 M7 8 V14 M11 8 V14"/></Button>
@@ -261,8 +262,9 @@
       </StackPanel></Border>
       <Border Style="{StaticResource Card}" Margin="0,14,0,0"><StackPanel>
        <TextBlock Text="Маршруты" Style="{StaticResource Caption}"/>
-       <TextBlock Margin="0,14,0,0" TextWrapping="Wrap" Text="Сервер DC" FontWeight="SemiBold"/><TextBlock Style="{StaticResource Small}" Text="Telegram, ChatGPT, Codex и Dead by Daylight (включая Easy Anti-Cheat). Для игры нужен сервер с поддержкой UDP."/>
-       <TextBlock Margin="0,14,0,0" Text="Остальные приложения" FontWeight="SemiBold"/><TextBlock Style="{StaticResource Small}" Text="Напрямую. Окна YouTube и Pornhub используют прокси."/>
+       <DockPanel Margin="0,12,0,0"><CheckBox DockPanel.Dock="Right" Name="DiscordServer" AutomationProperties.Name="Discord через сервер DC"/><StackPanel Margin="0,0,12,0"><TextBlock Text="Discord через сервер DC" FontWeight="SemiBold" TextWrapping="Wrap"/><TextBlock Style="{StaticResource Small}" Text="Для игр с Easy Anti-Cheat (DBD) без Zapret и WinDivert. Применяется при переподключении."/></StackPanel></DockPanel>
+       <TextBlock Margin="0,12,0,0" TextWrapping="Wrap" Text="Сервер DC" FontWeight="SemiBold"/><TextBlock Style="{StaticResource Small}" Text="Telegram, ChatGPT, Codex, Antigravity, Steam (кроме загрузок игр) и Dead by Daylight / EAC. Для игры нужен сервер с поддержкой UDP."/>
+       <TextBlock Margin="0,10,0,0" Text="Остальные приложения" FontWeight="SemiBold"/><TextBlock Style="{StaticResource Small}" Text="Напрямую. Окна YouTube и Pornhub используют прокси."/>
        <TextBlock Name="HappPath" Margin="0,10,0,0" FontSize="12" Foreground="{StaticResource Hint}" TextTrimming="CharacterEllipsis"/>
        <UniformGrid Columns="2" Margin="0,8,0,0"><Button Name="HappFind" Margin="0,0,4,0" Content="Найти Happ" ToolTip="Найти запущенный Happ"/><Button Name="HappBrowse" Margin="4,0,0,0" Content="Указать путь…"/></UniformGrid>
        <Button Name="HappOpen" Margin="0,8,0,0" Content="Открыть Happ"/>

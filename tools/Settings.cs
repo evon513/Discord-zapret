@@ -28,6 +28,10 @@ sealed partial class DCSettings {
 #else
     static readonly string Winws = Path.Combine(Root, @"tools\runtime\zapret\winws.exe");
 #endif
+    static readonly string ZapStageDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), @"DC-Zapret\zapret");
+    static readonly string ZapStageWinws = Path.Combine(ZapStageDir, "winws.exe");
+    static readonly string ZapStageDriver = Path.Combine(ZapStageDir, "WinDivert64.sys");
+    static readonly string LocalZapDriver = Path.Combine(Root, @"tools\runtime\zapret\WinDivert64.sys");
     static readonly string StateDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DC-Zapret");
     static readonly string Flag = Path.Combine(StateDir,"manual-only.flag");
     static readonly string Alternate = Path.Combine(StateDir,"video-alt.flag");
@@ -40,7 +44,7 @@ sealed partial class DCSettings {
     const string ShortcutName = "DC Zapret.lnk";
     const string Marker = "--comment=DC-Selective-v1";
     const string StartupArg = "--startup";
-    const int YouTubeIndex=0,DiscordIndex=1,TgWebIndex=2,TgSocksIndex=3,TgRouteIndex=4,ChatGptIndex=5,GameIndex=6,EacIndex=7;
+    const int YouTubeIndex=0,DiscordIndex=1,TgWebIndex=2,TgSocksIndex=3,TgRouteIndex=4,ChatGptIndex=5,GameIndex=6,EacIndex=7,AgIndex=8;
     const string EacBackup="https://download-alt.easyanticheat.net/";
     static readonly string[] Names = {
         "YouTube",
@@ -50,7 +54,8 @@ sealed partial class DCSettings {
         "Telegram Desktop · маршрут",
         "ChatGPT",
         "Dead by Daylight",
-        "Easy Anti-Cheat"
+        "Easy Anti-Cheat",
+        "Antigravity · API"
     };
     static readonly string[] Addresses = {
         "https://www.youtube.com/generate_204",
@@ -60,7 +65,8 @@ sealed partial class DCSettings {
         "",
         "https://chatgpt.com/",
         "https://steam.live.bhvrdbd.com/",
-        "https://download.eac-cdn.com/"
+        "https://download.eac-cdn.com/",
+        "https://daily-cloudcode-pa.googleapis.com/"
     };
     Window window;
     DispatcherTimer timer = new DispatcherTimer();
@@ -69,6 +75,9 @@ sealed partial class DCSettings {
     string lastNetwork;
     int networkVersion;
     int previous = -1;
+    WinDivertState previousDriver = (WinDivertState)(-1);
+    bool eacWinDivert;
+    string eacWinHttp;
     T Get<T>(string name) where T:class { return (T)window.FindName(name); }
     static Brush Paint(string value) { return (Brush)new BrushConverter().ConvertFromString(value); }
     static void Error(string s) { MessageBox.Show(s, "DC", MessageBoxButton.OK, MessageBoxImage.Warning); }
@@ -113,12 +122,166 @@ sealed partial class DCSettings {
             foreach(Process p in Process.GetProcessesByName(name)) { using(p) { count++; } }
         return count;
     }
-    static bool Own(string file, string cmd) {
-        return (String.Equals(file,Winws,StringComparison.OrdinalIgnoreCase)
-#if !TEST
-            || String.Equals(file,Path.GetFullPath(Path.Combine(Root,@"..\zapret_new\bin\winws.exe")),StringComparison.OrdinalIgnoreCase)
+    enum WinDivertState { None, OwnRunning, ForeignRunning }
+    [StructLayout(LayoutKind.Sequential)]
+    struct SERVICE_STATUS {
+        public uint dwServiceType;
+        public uint dwCurrentState;
+        public uint dwControlsAccepted;
+        public uint dwWin32ExitCode;
+        public uint dwServiceSpecificExitCode;
+        public uint dwCheckPoint;
+        public uint dwWaitHint;
+    }
+    [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]
+    struct WINHTTP_PROXY_INFO {
+        public uint dwAccessType;
+        public IntPtr lpszProxy;
+        public IntPtr lpszProxyBypass;
+    }
+    [DllImport("advapi32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+    static extern IntPtr OpenSCManager(string machineName, string databaseName, uint desiredAccess);
+    [DllImport("advapi32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+    static extern IntPtr OpenService(IntPtr scManager, string serviceName, uint desiredAccess);
+    [DllImport("advapi32.dll", SetLastError=true)]
+    static extern bool QueryServiceStatus(IntPtr service, out SERVICE_STATUS status);
+    [DllImport("advapi32.dll", SetLastError=true)]
+    static extern bool ControlService(IntPtr service, uint control, out SERVICE_STATUS status);
+    [DllImport("advapi32.dll", SetLastError=true)]
+    static extern bool CloseServiceHandle(IntPtr handle);
+    [DllImport("winhttp.dll", SetLastError=true)]
+    static extern bool WinHttpGetDefaultProxyConfiguration(ref WINHTTP_PROXY_INFO proxyInfo);
+    [DllImport("kernel32.dll", SetLastError=true)]
+    static extern IntPtr GlobalFree(IntPtr hMem);
+
+    static string NormalizeWinDivertPath(string raw) {
+        if(String.IsNullOrWhiteSpace(raw)) return "";
+        string s=raw.Trim().Trim('"').Trim();
+        if(s.StartsWith(@"\??\", StringComparison.OrdinalIgnoreCase) || s.StartsWith(@"\\?\", StringComparison.OrdinalIgnoreCase))
+            s=s.Substring(4);
+        string winDir=Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        if(s.StartsWith(@"\SystemRoot\", StringComparison.OrdinalIgnoreCase))
+            s=Path.Combine(winDir, s.Substring(12));
+        else if(s.StartsWith(@"SystemRoot\", StringComparison.OrdinalIgnoreCase))
+            s=Path.Combine(winDir, s.Substring(11));
+        s=Environment.ExpandEnvironmentVariables(s).Replace('/', '\\');
+        try { return Path.GetFullPath(s); }
+        catch { return s; }
+    }
+    static bool SameWinDivertPath(string a, string b) {
+        string na=NormalizeWinDivertPath(a), nb=NormalizeWinDivertPath(b);
+        return !String.IsNullOrEmpty(na) && String.Equals(na, nb, StringComparison.OrdinalIgnoreCase);
+    }
+    static bool IsOwnWinDivertPath(string imagePath) {
+        return SameWinDivertPath(imagePath, ZapStageDriver) || SameWinDivertPath(imagePath, LocalZapDriver);
+    }
+    static string ReadWinDivertImagePath() {
+        try {
+            using(var key=Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\WinDivert")) {
+                return key==null ? null : key.GetValue("ImagePath", null, Microsoft.Win32.RegistryValueOptions.None) as string;
+            }
+        } catch { return null; }
+    }
+    static string WinDivertConflict(string imagePath) {
+        if(String.IsNullOrWhiteSpace(imagePath) || IsOwnWinDivertPath(imagePath)) return null;
+        return "Обнаружен чужой драйвер WinDivert ("+NormalizeWinDivertPath(imagePath)+"). Закрой сторонний Zapret или фильтр и перезагрузи Windows.";
+    }
+    static string WinDivertConflict() {
+#if TEST
+        return null;
+#else
+        return WinDivertConflict(ReadWinDivertImagePath());
 #endif
-            ) &&
+    }
+    static WinDivertState ClassifyWinDivert(int serviceState, string imagePath) {
+        if(serviceState<=1) return WinDivertState.None;
+        return IsOwnWinDivertPath(imagePath) ? WinDivertState.OwnRunning : WinDivertState.ForeignRunning;
+    }
+    static int QueryWinDivertServiceState() {
+        IntPtr scm=OpenSCManager(null, null, 0x0001);
+        if(scm==IntPtr.Zero) return 0;
+        try {
+            IntPtr svc=OpenService(scm, "WinDivert", 0x0004);
+            if(svc==IntPtr.Zero) return 0;
+            try {
+                SERVICE_STATUS status;
+                return QueryServiceStatus(svc, out status) ? (int)status.dwCurrentState : 0;
+            } finally { CloseServiceHandle(svc); }
+        } finally { CloseServiceHandle(scm); }
+    }
+    static WinDivertState CurrentWinDivertState() {
+#if TEST
+        return WinDivertState.None;
+#else
+        int state=QueryWinDivertServiceState();
+        if(state<=1) return WinDivertState.None;
+        return ClassifyWinDivert(state, ReadWinDivertImagePath());
+#endif
+    }
+    static int UnloadOwnWinDivert() {
+        int initial=QueryWinDivertServiceState();
+        if(initial<=1) return 0;
+        if(!IsOwnWinDivertPath(ReadWinDivertImagePath())) return 8;
+        IntPtr scm=OpenSCManager(null, null, 0x0001);
+        if(scm==IntPtr.Zero) return Marshal.GetLastWin32Error()==5 ? 2 : 7;
+        try {
+            IntPtr svc=OpenService(scm, "WinDivert", 0x0024);
+            if(svc==IntPtr.Zero) {
+                int err=Marshal.GetLastWin32Error();
+                if(err==1060) return 0;
+                return err==5 ? 2 : 7;
+            }
+            try {
+                if(!IsOwnWinDivertPath(ReadWinDivertImagePath())) return 8;
+                SERVICE_STATUS status;
+                for(int i=0; i<50; i++) {
+                    if(!QueryServiceStatus(svc, out status)) {
+                        int qerr=Marshal.GetLastWin32Error();
+                        return qerr==1060 ? 0 : 7;
+                    }
+                    if(status.dwCurrentState==1) return 0;
+                    if(status.dwCurrentState==4 && (i==0 || i==5 || i==15)) {
+                        if(!ControlService(svc, 1, out status)) {
+                            int cerr=Marshal.GetLastWin32Error();
+                            if(cerr==1062 || cerr==1060) return 0;
+                            if(cerr==5) return 2;
+                        }
+                        if(status.dwCurrentState==1) return 0;
+                    }
+                    System.Threading.Thread.Sleep(100);
+                }
+                return QueryServiceStatus(svc, out status) && status.dwCurrentState==1 ? 0 : 7;
+            } finally { CloseServiceHandle(svc); }
+        } finally { CloseServiceHandle(scm); }
+    }
+    static string ReadWinHttpProxy() {
+#if TEST
+        return null;
+#else
+        var info=new WINHTTP_PROXY_INFO();
+        try {
+            if(!WinHttpGetDefaultProxyConfiguration(ref info)) return null;
+            if(info.dwAccessType==3 && info.lpszProxy!=IntPtr.Zero) {
+                string value=Marshal.PtrToStringUni(info.lpszProxy);
+                return String.IsNullOrWhiteSpace(value) ? null : value.Trim();
+            }
+            return null;
+        } catch { return null; }
+        finally {
+            if(info.lpszProxy!=IntPtr.Zero) GlobalFree(info.lpszProxy);
+            if(info.lpszProxyBypass!=IntPtr.Zero) GlobalFree(info.lpszProxyBypass);
+        }
+#endif
+    }
+    static string WinHttpProxyWarning(string proxyValue) {
+        if(String.IsNullOrWhiteSpace(proxyValue)) return null;
+        string v=proxyValue.Trim();
+        if(String.Equals(v, "direct", StringComparison.OrdinalIgnoreCase) ||
+           String.Equals(v, "none", StringComparison.OrdinalIgnoreCase)) return null;
+        return "Задан системный WinHTTP-прокси ("+v+"). Служба EasyAntiCheat_EOS (LocalSystem) использует его и может терять связь. Сбрось от администратора: netsh winhttp reset proxy";
+    }
+    static bool Own(string file, string cmd) {
+        return (SamePath(file, Winws) || SamePath(file, ZapStageWinws)) &&
             cmd!=null && cmd.Contains(" "+Marker+" ") && !cmd.Contains("--dry-run") &&
             cmd.IndexOf(Path.Combine(Root,"telegram-ips.txt"),StringComparison.OrdinalIgnoreCase)>=0;
     }
@@ -132,6 +295,7 @@ sealed partial class DCSettings {
         if(!new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator)) return 2;
         string query=ProcessQuery+"Name='winws.exe'";
 #endif
+        bool stoppedAny=false;
         using(var self=Process.GetCurrentProcess())
         using(var search=new ManagementObjectSearcher(query))
         using(var found=search.Get()) {
@@ -154,20 +318,36 @@ sealed partial class DCSettings {
                         if(p.HasExited || Convert.ToInt32(item["ProcessId"])!=pid ||
                            !Own(item["ExecutablePath"] as string,item["CommandLine"] as string)) continue;
                         p.Kill();
-                        return p.WaitForExit(5000) ? 0 : 5;
+                        if(!p.WaitForExit(5000)) return 5;
+                        stoppedAny=true;
                     }
                 }
             }
         }
+#if TEST
+        return stoppedAny ? 0 : 4;
+#else
+        if(stoppedAny) {
+            if(ProcessCount()==0) return UnloadOwnWinDivert();
+            return 0;
+        }
+        if(ProcessCount()==0) {
+            var wd=CurrentWinDivertState();
+            if(wd==WinDivertState.OwnRunning) return UnloadOwnWinDivert();
+            if(wd==WinDivertState.ForeignRunning) return 8;
+        }
         return 4;
+#endif
     }
     static string StopMessage(int code) {
         switch(code) {
-            case 0: return "Zapret остановлен.";
+            case 0: return "Zapret остановлен, собственный драйвер WinDivert выгружен.";
             case 2: return "Windows отказала в доступе. Для остановки нужны права администратора.";
             case 4: return ProcessCount()==0 ? "Zapret уже остановлен." : "Экземпляр этого проекта не найден. Другие процессы не тронуты.";
             case 5: return "Завершение заняло больше 5 секунд. Проверь индикатор состояния.";
             case 6: return "Не удалось повторно проверить процесс через WMI. Останови его через Ctrl+C в окне Discord.cmd.";
+            case 7: return "Zapret остановлен, но собственный драйвер WinDivert остался в памяти. Закрой другие фильтры или перезагрузи Windows перед игрой с EAC.";
+            case 8: return "Активен чужой драйвер WinDivert — DC не останавливает его. Закрой сторонний Zapret и перезагрузи Windows.";
             default: return "Не удалось остановить Zapret (код "+code+"). Нажми Ctrl+C в окне Discord.cmd.";
         }
     }
@@ -181,19 +361,27 @@ sealed partial class DCSettings {
     }
     static string ZapFailure(int code){
         switch(code){
+            case 1:return "Командный файл Zapret прервался. Распакуй комплект в короткий локальный путь и проверь Discord.cmd check.";
+            case 29:return "Не удалось запустить Discord.cmd из папки DC. Проверь доступ к папке.";
             case 21:return "Zapret не получил права администратора. Подтверди запрос Windows.";
             case 22:return "Уже запущен другой экземпляр Zapret.";
             case 23:return "Не удалось создать папку DC-Zapret в профиле Windows.";
             case 24:return "Повреждён telegram-ips.txt. Распакуй ZIP целиком.";
             case 25:return "winws не запустился. Проверь журнал защиты Windows и доступность драйвера WinDivert.";
+            case 26:return "Драйвер WinDivert указывает на другой Zapret или фильтр. Закрой его и перезагрузи Windows.";
+            case 27:return "Не найдена папка или файл Zapret в tools\\runtime\\zapret. Распакуй ZIP целиком и проверь журнал защиты Windows.";
+            case 28:return "Не удалось открыть рабочую папку ProgramData\\DC-Zapret\\zapret.";
             default:return "Zapret завершился с кодом "+code+". Проверь распаковку и запусти Discord.cmd check.";
         }
+    }
+    static string LaunchArgs(bool stop) {
+        return stop ? "--stop" : "--zap-start";
     }
     static Process Launch(bool stop) {
         if(!stop)CheckZapFiles(Root);
         if(!stop && (!File.Exists(Launcher) || !File.Exists(Winws)))
             throw new FileNotFoundException(@"Проверь наличие Discord.cmd и папки tools\runtime\zapret.");
-        var start=new ProcessStartInfo(stop ? Exe : Path.Combine(Environment.SystemDirectory,"cmd.exe"), stop ? "--stop" : @"/d /v:off /c .\Discord.cmd managed") {
+        var start=new ProcessStartInfo(Exe, LaunchArgs(stop)) {
             WorkingDirectory=Root,UseShellExecute=true,Verb="runas",
             WindowStyle=stop ? ProcessWindowStyle.Normal : ProcessWindowStyle.Minimized
         };
@@ -209,12 +397,12 @@ sealed partial class DCSettings {
         public string Label, Details;
         public bool Ready;
     }
-    RouteStatus TelegramAppRoute(bool happTun) {
-        if(IsUp("dc-tun")) return new RouteStatus{
+    RouteStatus TelegramAppRoute(bool happTun,bool live=true) {
+        if(live&&IsUp("dc-tun")) return new RouteStatus{
             Ready=true,Label="TUN DC  ·  Telegram.exe",
             Details="Telegram.exe идёт через адаптер dc-tun → 127.0.0.1:17808.\nОбычный браузер и остальные приложения работают напрямую.\nДоставка сообщений и звонков проверяется в самом клиенте."
         };
-        if(IsUp("dc-tun-v4")) return new RouteStatus{
+        if(live&&IsUp("dc-tun-v4")) return new RouteStatus{
             Ready=true,Label="TUN IPv4  ·  IPv6 напрямую",
             Details="IPv4-трафик Telegram.exe идёт через dc-tun-v4 → 127.0.0.1:17808.\nIPv6 может идти напрямую.\nДоставка сообщений проверяется в Telegram Desktop."
         };
@@ -268,9 +456,13 @@ sealed partial class DCSettings {
         } catch(NetworkInformationException) {}
         RefreshHapp(tunnelUp);RefreshServers(tunnelUp);RefreshTunFailureUi();
         var winws=ProcessKey("winws")+" "+ProcessKey("winws2");
-        string key=links+"|"+state+"|"+ProcessKey("xray")+"|"+ProcessKey("sing-box")+"|"+winws+"|"+LocalListener()+"|"+LocalPort+"|"+(active!=null&&tunnel==null);
+        var driver=CurrentWinDivertState();
+        string key=links+"|"+state+"|"+ProcessKey("xray")+"|"+ProcessKey("sing-box")+"|"+winws+"|"+driver+"|"+LocalListener()+"|"+LocalPort+"|"+(active!=null&&tunnel==null)+"|"+RouteDiscord;
         if(key==lastNetwork) return;
-        Get<TextBlock>("RouteInfo").Text=state+"   ·   "+(winws.Trim().Length>0 ? "Zapret работает" : "Zapret выключен");
+        string zapText=winws.Trim().Length>0 ? "Zapret работает" :
+            driver==WinDivertState.OwnRunning ? "Драйвер WinDivert активен" :
+            driver==WinDivertState.ForeignRunning ? "Чужой WinDivert" : "Zapret выключен";
+        Get<TextBlock>("RouteInfo").Text=state+"   ·   "+zapText;
         if(lastNetwork!=null) {
             foreach(var t in responses) {t.Text="—";t.Foreground=Paint("#ABB7C9");t.ToolTip=null;}
             Get<TextBlock>("TestInfo").Text="Подключение изменилось. Нажми «Проверить» для нового замера.";
@@ -280,19 +472,25 @@ sealed partial class DCSettings {
     }
     void Refresh() {
         int count=ProcessCount();
+        var driver=CurrentWinDivertState();
         RefreshNetwork();
-        if(previous!=count) {
+        if(previous!=count || previousDriver!=driver) {
             bool active=count>0;
-            Get<TextBlock>("State").Text=active ? "Работает" : "Выключен";
-            Get<System.Windows.Shapes.Ellipse>("StateDot").Fill=Paint(active?"#55E2BD":"#99A6BA");
-            Get<Button>("Run").Content=active ? "Остановить" : "Запустить";
-            Get<Button>("Run").Background=Paint(active?"#FFC0B4":"#E4CE3B");
+            bool ownDriver=!active && driver==WinDivertState.OwnRunning;
+            bool foreignDriver=!active && driver==WinDivertState.ForeignRunning;
+            Get<TextBlock>("State").Text=active ? "Работает" : ownDriver ? "Драйвер активен" : foreignDriver ? "Чужой WinDivert" : "Выключен";
+            Get<System.Windows.Shapes.Ellipse>("StateDot").Fill=Paint(active ? "#55E2BD" : (ownDriver||foreignDriver) ? "#FFC18E" : "#99A6BA");
+            Get<Button>("Run").Content=active ? "Остановить" : ownDriver ? "Выгрузить" : "Запустить";
+            Get<Button>("Run").Background=Paint(active ? "#FFC0B4" : ownDriver ? "#FFC18E" : "#E4CE3B");
             if(!active) pending=false;
             previous=count;
+            previousDriver=driver;
         }
         Get<TextBlock>("RunInfo").Text= pending ? "Останови и запусти Zapret, чтобы применить режим." :
-            count>0 ? "Остановка Zapret не отключает сервер." :
-                      "Запуск и остановка потребуют прав администратора.";
+            count>0 ? "Остановка Zapret выгрузит собственный драйвер WinDivert и не отключит сервер." :
+            driver==WinDivertState.OwnRunning ? "Собственный драйвер WinDivert ещё активен в ядре (мешает EAC 20006). Нажми «Выгрузить»." :
+            driver==WinDivertState.ForeignRunning ? "Активен чужой драйвер WinDivert. Закрой сторонний Zapret и перезагрузи Windows." :
+                      "Для игр с Easy Anti-Cheat останови Zapret или включи «Discord через сервер DC» в Маршрутах.";
         Get<Button>("Learned").IsEnabled=File.Exists(Learned);
     }
     async void OnRun(object sender,RoutedEventArgs args) {
@@ -300,8 +498,15 @@ sealed partial class DCSettings {
         busy=true;UpdateButtons();
         Get<Button>("Run").IsEnabled=false;
         try {
-            bool stop=ProcessCount()>0;
-            Notice(stop ? "Проверяю запущенный экземпляр…" : "Запускаю Zapret…");
+            int runningCount=ProcessCount();
+            var driver=CurrentWinDivertState();
+            bool stop=runningCount>0 || driver==WinDivertState.OwnRunning;
+            if(!stop) {
+                if(driver==WinDivertState.ForeignRunning) { Notice(StopMessage(8)); return; }
+                string conflict=WinDivertConflict();
+                if(conflict!=null) { Notice(conflict); return; }
+            }
+            Notice(stop ? (runningCount>0 ? "Останавливаю Zapret и выгружаю WinDivert…" : "Выгружаю собственный драйвер WinDivert…") : "Запускаю Zapret…");
             using(Process proc=Launch(stop)) {
                 if(stop) {
                     int result=await Task.Run(delegate {proc.WaitForExit();return proc.ExitCode;});
@@ -309,7 +514,7 @@ sealed partial class DCSettings {
                 } else {
                     for(int i=0;i<30 && !proc.HasExited && ProcessCount()==0;i++) await Task.Delay(200);
                     await Task.Delay(650);
-                    Notice(ProcessCount()>0 ? "Zapret работает." : proc.HasExited?ZapFailure(proc.ExitCode):"Windows ещё запускает Zapret. Проверь окно Discord.cmd.");
+                    Notice(ProcessCount()>0 ? "Zapret работает." : proc.HasExited?ZapFailure(proc.ExitCode):"Windows ещё запускает Zapret. Проверь статус через несколько секунд.");
                 }
             }
         } catch(Win32Exception e) {
@@ -350,6 +555,7 @@ sealed partial class DCSettings {
             }
         } catch(WebException e) {
             using(var response=e.Response as HttpWebResponse) {
+                if(response!=null&&url==Addresses[AgIndex]&&response.StatusCode==HttpStatusCode.NotFound)return "API отвечает · 404 · "+clock.ElapsedMilliseconds+" мс";
                 if(response!=null) return "HTTP "+(int)response.StatusCode;
             }
             if(e.Status==WebExceptionStatus.Timeout) {
@@ -417,10 +623,33 @@ sealed partial class DCSettings {
             }
         } catch {result="Ошибка";}
         if(version!=networkVersion) return;
-        responses[index].Text=result;
+        string display=result;
+
         string extra=index==TgWebIndex?"\nТолько сайт Telegram Web. HTTP 200 не подтверждает доставку сообщений в Telegram Desktop.":"";
+        bool warn=false;
+        if(index==AgIndex)extra="\nОтвет 404 на корневой адрес подтверждает связь с API. Доступ к модели и аккаунту не проверяется. В режиме Proxy настрой HTTP 127.0.0.1:17809 в клиенте.";
+        if(index==EacIndex) {
+            var wd=CurrentWinDivertState();
+            bool wdActive=ProcessCount()>0 || wd!=WinDivertState.None;
+            string winHttpWarn=WinHttpProxyWarning(ReadWinHttpProxy());
+            eacWinDivert=wdActive;
+            eacWinHttp=winHttpWarn;
+            if(wdActive) {
+                warn=true;
+                display+="  ·  WinDivert активен";
+                extra+=wd==WinDivertState.ForeignRunning
+                    ?"\nВнимание: активен чужой драйвер WinDivert — возможна ошибка EAC 20006 (StartService failed: 0). Закрой сторонний Zapret и перезагрузи Windows."
+                    :"\nВнимание: активен WinDivert (Zapret) — возможна ошибка EAC 20006 (StartService failed: 0). Останови Zapret (выгрузи драйвер) или включи «Discord через сервер DC».";
+            }
+            if(winHttpWarn!=null) {
+                warn=true;
+                display+="  ·  WinHTTP-прокси!";
+                extra+="\nВнимание: "+winHttpWarn;
+            }
+        }
+        responses[index].Text=display;
         responses[index].ToolTip=(proxy==null?"Системный маршрут":proxy==PanelProxy?"Прокси DC (HTTP 17809)":"Прокси Happ")+"\n"+Addresses[index]+(index==EacIndex?"\n"+EacBackup:"")+"\n"+(first==null ? "Ответ: "+result : "Первая попытка: "+first+"\nПовтор: "+result)+extra;
-        responses[index].Foreground=Paint(result.StartsWith(index==EacIndex?"200 ":"2") ? "#55E2BD" : "#FFC18E");
+        responses[index].Foreground=Paint(!warn && (result.StartsWith(index==EacIndex?"200 ":"2")||index==AgIndex&&result.StartsWith("API отвечает")) ? "#55E2BD" : "#FFC18E");
     }
     async void OnTest(object sender, RoutedEventArgs args) {
         var button=Get<Button>("Test");
@@ -430,27 +659,37 @@ sealed partial class DCSettings {
             int version=networkVersion;
             string proxy=await Task.Run(()=>VerifiedProxy());
             if(version!=networkVersion) return;
+            bool discordViaProxy=RouteDiscord && proxy!=null;
+            eacWinDivert=false;eacWinHttp=null;
             Get<TextBlock>("RouteInfo").Text=active!=null&&tunnel==null
                 ?"Только прокси (HTTP 17809 / SOCKS5 17808). Telegram Web проверяет сайт; SOCKS5 и маршрут клиента показаны отдельно."
-                :proxy!=null?"Discord и EAC — напрямую. Сайты — через прокси. Для Telegram разделены сайт, SOCKS5 и маршрут приложения."
+                :proxy!=null?(discordViaProxy
+                    ?"Discord и сайты — через прокси; EAC — напрямую. Для Telegram разделены сайт, SOCKS5 и маршрут приложения."
+                    :"Discord и EAC — напрямую. Сайты — через прокси. Для Telegram разделены сайт, SOCKS5 и маршрут приложения.")
                 :"Все проверки через системный маршрут. Локальный прокси DC/Happ не активен.";
             foreach(var t in responses) {t.Text="Запрос…";t.Foreground=Paint("#ABB7C9");t.ToolTip=null;}
             Get<TextBlock>("TestInfo").Text="При тайм-ауте запрос повторится один раз.";
-            await Task.WhenAll(Enumerable.Range(0,responses.Length).Select(i=>ProbeOne(i,version,i==DiscordIndex||i==EacIndex?null:proxy)));
+            await Task.WhenAll(Enumerable.Range(0,responses.Length).Select(i=>ProbeOne(i,version,
+                i==EacIndex ? null : (i==DiscordIndex && !RouteDiscord ? null : proxy))));
             RefreshNetwork();
             if(version==networkVersion) {
                 var results=responses.Select(t=>t.Text).ToArray();
                 var web=new[]{results[YouTubeIndex],results[DiscordIndex],results[TgWebIndex],results[ChatGptIndex]};
                 string hint=Advice(web);
+                var proxied=discordViaProxy?new[]{YouTubeIndex,DiscordIndex,TgWebIndex,ChatGptIndex}:new[]{YouTubeIndex,TgWebIndex,ChatGptIndex};
                 if(active!=null&&tunnel==null) {
                     string failNote=lastTunFailure!=null?" ("+lastTunFailure.CompactLabel()+")":"";
                     hint=results[TgSocksIndex].StartsWith("Работает")
                         ?"TUN выключен"+failNote+". SOCKS5 127.0.0.1:17808 отвечает — подтверди его в Telegram Desktop. HTTP 200 сайта не проверяет доставку."
                         :"TUN выключен"+failNote+". Проверь статус локального SOCKS5 127.0.0.1:17808 и настройки Telegram Desktop.";
-                } else if(proxy!=null && new[]{YouTubeIndex,TgWebIndex,ChatGptIndex}.Any(i=>!results[i].StartsWith("2"))) {
+                } else if(proxy!=null && proxied.Any(i=>!results[i].StartsWith("2"))) {
                     hint="Проверь сервер. Веб-тест не проверяет доставку сообщений и звонки в приложениях.";
                 } else if(results[TgWebIndex].StartsWith("2") && active!=null && !results[TgSocksIndex].StartsWith("Работает")) {
                     hint="Сайт Telegram Web ответил, но локальный SOCKS5 127.0.0.1:17808 не прошёл проверку. Наведи на строку SOCKS5.";
+                } else if(eacWinHttp!=null) {
+                    hint="Задан системный WinHTTP-прокси — служба EasyAntiCheat_EOS (LocalSystem) может терять связь. Выполни от администратора: netsh winhttp reset proxy";
+                } else if(eacWinDivert) {
+                    hint="Активен драйвер WinDivert — возможна ошибка EAC 20006. Перед игрой останови Zapret (выгрузи драйвер) или включи «Discord через сервер DC».";
                 } else if(web.All(s=>s.StartsWith("2"))&&gameProblem) {
                     hint="Не все проверки Dead by Daylight прошли. Наведи курсор на результат для подробностей.";
                 } else if(!results[EacIndex].StartsWith("200 ")) {
@@ -571,6 +810,7 @@ sealed partial class DCSettings {
         SetFlag(flag,true);SetFlag(flag,false);
         if(Retryable("HTTP 403") || !Retryable("Тайм-аут DNS")) throw new Exception("Retry classification");
         if(!Advice(new[]{"Тайм-аут","200","Тайм-аут","HTTP 403"}).Contains("403")) throw new Exception("Advice");
+        if(!ZapFailure(26).Contains("WinDivert") || LaunchArgs(false)!="--zap-start") throw new Exception("Zapret launch/diagnostics");
         string sample="winws.exe "+Marker+" --ipset=\""+Path.Combine(Root,"telegram-ips.txt")+"\"";
         if(!Own(Winws,sample) || Own(Winws,"winws.exe") || Own("different.exe",sample) || Own(Winws,sample+" --dry-run")) throw new Exception("Process selector");
         using(var child=Process.Start(new ProcessStartInfo(Exe,"--fixture "+Marker+" --ipset=\""+Path.Combine(Root,"telegram-ips.txt")+"\""){UseShellExecute=false,CreateNoWindow=true})) {
@@ -655,7 +895,7 @@ sealed partial class DCSettings {
         if(ui.Get<TextBlock>("TunDiagInfo").Visibility!=Visibility.Visible||!ui.Get<TextBlock>("TunDiagInfo").Text.Contains("TUN 8")||!ui.Get<TextBlock>("TunDiagInfo").Text.Contains("TUN 7"))
             throw new Exception("TUN failure not shown on diagnostics tab");
         // Verify Telegram Desktop route is clearly separated from Web 200 in proxy-only mode
-        var tgRoute=ui.TelegramAppRoute(false);
+        var tgRoute=ui.TelegramAppRoute(false,false);
         if(tgRoute.Ready||!tgRoute.Label.Contains("SOCKS5"))throw new Exception("Telegram route proxy-only: "+tgRoute.Label);
         // Verify OpenTelegramProxy does NOT swallow dead-proxy error into manual setup instructions
         string tgDead=ui.OpenTelegramProxy(u=>true);
@@ -720,15 +960,26 @@ sealed partial class DCSettings {
                     i==GameIndex?CheckGame(proxy).GetAwaiter().GetResult().Label:
                     i==TgSocksIndex?ProbeDcSocks5(true,System.Threading.CancellationToken.None).Label:
                     i==TgRouteIndex?helper.TelegramAppRoute(IsUp("happ-tun")).Label:
-                    ProbeOnce(i,i==DiscordIndex||i==EacIndex?null:proxy))))Console.WriteLine(result);
+                    ProbeOnce(i,i==EacIndex?null:(i==DiscordIndex&&!RouteDiscord?null:proxy)))))Console.WriteLine(result);
                 return 0;
             }
             SelfTest();
             Console.WriteLine("OK");
             return 0;
 #else
-            if(args.Length==3 && (args[0]=="--tun"||args[0]=="--tun4")){
-                try{return RunTunnel(args[1],args[2],args[0]=="--tun4");}catch{return 18;}
+            if(args.Length==3 && (args[0]=="--tun"||args[0]=="--tun4"||args[0]=="--tun-discord"||args[0]=="--tun4-discord")){
+                bool compat=args[0]=="--tun4"||args[0]=="--tun4-discord";
+                bool withDiscord=args[0]=="--tun-discord"||args[0]=="--tun4-discord";
+                try{return RunTunnel(args[1],args[2],compat,withDiscord);}catch{return 18;}
+            }
+            if(args.Length==1 && args[0]=="--zap-start"){
+                if(!Elevated)return 21;
+                try{
+                    CheckZapFiles(Root);
+                    var info=new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"cmd.exe"),@"/d /s /v:off /c .\Discord.cmd managed"){
+                        WorkingDirectory=Root,UseShellExecute=false,CreateNoWindow=true};
+                    using(var zap=Process.Start(info)){zap.WaitForExit();return zap.ExitCode;}
+                }catch{return 29;}
             }
             if(args.Length==1 && args[0]=="--stop")return StopOwned();
             if(args.Length>1 || (args.Length==1 && !new[]{"--start","--youtube",StartupArg}.Contains(args[0])))return 1;

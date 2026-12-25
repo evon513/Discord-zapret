@@ -49,6 +49,8 @@ sealed partial class DCSettings {
     void UpdateButtons(){
         bool free=!busy&&!changing;
         Node node=Selected;
+        Get<Button>("DcMode").Content=active!=null?(tunnel==null?"Proxy ⇄":"TUN ⇄"):proxyMode?"Proxy ⇄":"TUN ⇄";
+        Get<Button>("DcMode").IsEnabled=free&&active==null;
         Get<Button>("Switch").IsEnabled=free&&node!=null&&node!=active;
         Get<Button>("Switch").Content=node==active&&active!=null?"Подключено":active==null?"Подключить":"Переключить";
         Get<Button>("TestNode").IsEnabled=free&&node!=null;
@@ -152,14 +154,14 @@ sealed partial class DCSettings {
                 hint.ToolTip=lastTunFailure!=null?(lastTunFailure.FullSummary()+"\nНажми, чтобы скопировать код сбоя."):"HTTP 127.0.0.1:17809  ·  SOCKS5 127.0.0.1:17808";
                 hint.Cursor=lastTunFailure!=null?Cursors.Hand:null;
             }else{
-                hint.Text=active!=null?"DC   ·   "+active.Name:"Через Happ";
+                hint.Text=active!=null?"DC   ·   "+active.Name+(activeDiscord?"  ·  Discord":""):"Через Happ";
                 hint.Foreground=Paint("#B4BCC8");
                 hint.ToolTip=null;
                 hint.Cursor=null;
             }
         }
         Get<System.Windows.Controls.Canvas>("Waves").Opacity=hasConnection?1:.35;
-        Get<Button>("QuickZap").Content=ProcessCount()>0?"Остановить":"Запустить";
+        Get<Button>("QuickZap").Content=ProcessCount()>0?"Остановить":CurrentWinDivertState()==WinDivertState.OwnRunning?"Выгрузить":"Запустить";
         UpdateButtons();
     }
     static int DelayOf(Node n){
@@ -437,8 +439,19 @@ sealed partial class DCSettings {
             var metrics=await Task.Run(()=>TestNodeDetailed(target,0,CancellationToken.None,null));
             target.LastProbe=metrics.ServiceMs>=0?(metrics.ServiceMs+" мс"):metrics.ResultText.Split('·').Last().Trim();
             if(testOnly){Notice(FormatProbeSummary(target,metrics));return true;}
+            if(proxyMode || (active!=null&&tunnel==null)){
+                Node prior=active;
+                if(prior!=null)await Task.Run(()=>DropDC());
+                try{core=await Task.Run(()=>StartNode(target,HttpDC));active=target;}
+                catch{if(prior!=null){core=StartNode(prior,HttpDC);active=prior;}throw;}
+                connected=true;telegramProxyOffered=false;
+                if(proxyMode)Remember(target.Key);
+                Notice("Proxy · HTTP 127.0.0.1:17809 · SOCKS5 127.0.0.1:17808. Настрой приложение вручную.");
+                return true;
+            }
             bool replaceHapp=IsUp("happ-tun")||LocalListener();
-            if(replaceHapp&&!Confirm("Сервер ответил. Отключить Happ и включить DC для Telegram, ChatGPT, Codex и Dead by Daylight? Связь кратковременно прервётся. Windows запросит права администратора.")){
+            string appSummary=RouteDiscord?"Telegram, Discord, ChatGPT, Codex, Antigravity, Steam и Dead by Daylight":"Telegram, ChatGPT, Codex, Antigravity, Steam и Dead by Daylight";
+            if(replaceHapp&&!Confirm("Сервер ответил. Отключить Happ и включить DC для "+appSummary+"? Связь кратковременно прервётся. Windows запросит права администратора.")){
                 Notice("Сервер проверен. Текущее подключение сохранено.");return false;
             }
             Notice("Подключаю сервер. Подтверди запрос Windows…");
@@ -465,10 +478,25 @@ sealed partial class DCSettings {
             telegramProxyOffered=false;
             RefreshTunFailureUi();
             Remember(target.Key);
-            Notice(IsUp("dc-tun-v4")?"Запасной TUN подключён. IPv6 может идти напрямую.":"Подключено. При закрытии окна DC останется в трее.");
-            if(!File.Exists(NoZap)&&ProcessCount()==0){
-                try{using(Launch(false)){}}
-                catch{Notice("Сервер подключён. Для запуска Zapret нажми «Запустить» рядом с его названием.");}
+            bool zapRunning=ProcessCount()>0;
+            var wdState=CurrentWinDivertState();
+            if(RouteDiscord){
+                if(zapRunning||wdState!=WinDivertState.None){
+                    Notice("Подключено (Discord через сервер DC). Для игр с EAC останови Zapret и выгрузи WinDivert.");
+                }else{
+                    Notice(IsUp("dc-tun-v4")?"Запасной TUN подключён (Discord через сервер DC). IPv6 может идти напрямую.":"Подключено (Discord через сервер DC). При закрытии окна DC останется в трее.");
+                }
+            }else{
+                Notice(IsUp("dc-tun-v4")?"Запасной TUN подключён. IPv6 может идти напрямую.":"Подключено. При закрытии окна DC останется в трее.");
+                if(!File.Exists(NoZap)&&!zapRunning){
+                    string conflict=WinDivertConflict();
+                    if(conflict!=null){
+                        Notice("Сервер подключён, но Zapret не запущен: "+conflict);
+                    }else{
+                        try{using(Launch(false)){}}
+                        catch{Notice("Сервер подключён. Для запуска Zapret нажми «Запустить» рядом с его названием.");}
+                    }
+                }
             }
             return true;
         }catch(Win32Exception e){
@@ -524,11 +552,13 @@ sealed partial class DCSettings {
             else{
                 Node previousNode=active;
                 bool wasProxyOnly=previousNode!=null&&tunnel==null;
+                bool wasCompat=previousNode!=null&&tunnel!=null&&IsUp("dc-tun-v4");
+                bool wasDiscord=activeDiscord;
                 if(active!=null)await Task.Run(()=>DropDC());
                 try{
                     await Task.Run(delegate {if(VerifiedProxy()!=null)OpenHapp(false);else ConnectHapp();});
                 }catch{
-                    if(previousNode!=null&&!IsUp("happ-tun"))try{if(wasProxyOnly){core=StartNode(previousNode,HttpDC);active=previousNode;}else StartDC(previousNode);}catch{}
+                    if(previousNode!=null&&!IsUp("happ-tun"))try{if(wasProxyOnly){core=StartNode(previousNode,HttpDC);active=previousNode;}else StartDC(previousNode,false,wasCompat,wasDiscord);}catch{}
                     throw;
                 }
                 Remember(null);
@@ -699,7 +729,17 @@ sealed partial class DCSettings {
         snowTimer.Start();
         window.Closed+=delegate{if(snowTimer!=null)snowTimer.Stop();};
     }
+    static readonly string ProxyFlag=Path.Combine(StateDir,"proxy-only.flag");
+    bool proxyMode;
     void BindServers(){
+        proxyMode=File.Exists(ProxyFlag);
+        var mode=Get<Button>("DcMode");
+        mode.Click+=delegate{
+            if(active!=null||busy||changing)return;
+            try{SetFlag(ProxyFlag,!proxyMode);proxyMode=!proxyMode;UpdateButtons();
+                Notice(proxyMode?"Proxy · HTTP 127.0.0.1:17809 и SOCKS5 127.0.0.1:17808. Приложения настраиваются отдельно.":"TUN · выбранные приложения пойдут через сервер DC.");
+            }catch{Notice("Не удалось сохранить режим.");}
+        };
         DrawHoneycomb(Get<Canvas>("Waves"));
         InitSnow();
         try{db=ReadVault();}
@@ -816,6 +856,24 @@ sealed partial class DCSettings {
             try{SetFlag(NoZap,!yes);Notice("Настройка применится при следующем подключении.");}
             catch{toggle.IsChecked=!yes;Notice("Не удалось сохранить настройку.");}
         };
+        var discordServer=Get<CheckBox>("DiscordServer");
+        if(discordServer!=null){
+            discordServer.IsChecked=RouteDiscord;
+            discordServer.Click+=delegate {
+                bool yes=discordServer.IsChecked==true;
+                try{
+                    SetFlag(DiscordViaServer,yes);
+                    Refresh();
+                    Notice(yes
+                        ?(active!=null
+                            ?"Режим «Discord через сервер DC» включён. Переподключи сервер и останови Zapret для игр с EAC."
+                            :"Discord пойдёт через сервер DC без Zapret и WinDivert.")
+                        :(active!=null
+                            ?"Discord вернётся на прямой маршрут / Zapret после переподключения сервера."
+                            :"Режим «Discord через сервер DC» выключен."));
+                }catch{discordServer.IsChecked=!yes;Notice("Не удалось сохранить настройку.");}
+            };
+        }
         ShowTab(true);
         var preferred=Preferred;
         Pick(db.Feeds.FirstOrDefault(f=>f.Nodes.Contains(preferred))??db.Feeds.FirstOrDefault(),db.Last);
@@ -844,7 +902,7 @@ sealed partial class DCSettings {
         if(command!="--start"&&command!=StartupArg)return;
         if(changing||busy)return;
         if(command=="--start"&&active!=null){
-            if(ProcessCount()==0)OnRun(null,null);
+            if(ProcessCount()==0 && !RouteDiscord)OnRun(null,null);
         }else if(Linked&&Preferred!=null){
             if(await UseNode(Preferred,false)&&command==StartupArg)window.Hide();
         }else if(active==null&&!locked){
@@ -852,7 +910,7 @@ sealed partial class DCSettings {
             try{await Task.Run(()=>StartPair());}
             catch(Exception e){Notice(SafeMessage(e));}
             finally{changing=false;Refresh();}
-        }else if(ProcessCount()==0)OnRun(null,null);
+        }else if(ProcessCount()==0 && !RouteDiscord)OnRun(null,null);
     }
     static int RunPanel(string command){
         bool first;

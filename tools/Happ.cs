@@ -154,7 +154,11 @@ sealed partial class DCSettings {
             try {ConnectHapp();}
             catch(Exception e) {error=e.Message;}
         }
-        if(ProcessCount()==0) using(Launch(false)) {}
+        if(ProcessCount()==0 && !RouteDiscord) {
+            string conflict=WinDivertConflict();
+            if(conflict!=null) { if(error==null) error=conflict; }
+            else using(Launch(false)) {}
+        }
         if(error!=null) Error(error);
     }
     void RefreshHapp(bool tunnel) {
